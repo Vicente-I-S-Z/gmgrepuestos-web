@@ -13,6 +13,12 @@ require_once 'backend/config.php';
 require_once 'backend/datos.php';
 require_once 'backend/email_helpers.php';
 
+// Límite por IP (F3-3, RNF-035): 10 intentos de compra cada 10 minutos.
+if (gmgLimiteSuperado($conexion, 'checkout', 10, 600)) {
+    echo json_encode(['success' => false, 'message' => 'Hiciste muchos intentos de pago seguidos. Espera unos minutos o escríbenos por WhatsApp.']);
+    exit;
+}
+
 $input = file_get_contents('php://input');
 $data = json_decode($input, true);
 
@@ -23,15 +29,26 @@ if (!$data || !isset($data['items']) || !is_array($data['items']) || empty($data
 
 // --- Datos del cliente (obligatorios; GMG Repuestos no hace envíos,
 //     por eso NO se pide dirección, solo datos de contacto) ---
-$cliente = $data['cliente'] ?? [];
-$nombreCliente = trim($cliente['nombre'] ?? '');
-$apellidoCliente = trim($cliente['apellido'] ?? '');
-$rutCliente = trim($cliente['rut'] ?? '');
-$telefonoCliente = trim($cliente['telefono'] ?? '');
-$emailCliente = trim($cliente['email'] ?? '');
+// Solo texto: un campo enviado como arreglo cortaba la página en PHP 8 (hallazgo de F2-7).
+$cliente = isset($data['cliente']) && is_array($data['cliente']) ? $data['cliente'] : [];
+$campoCliente = function ($clave) use ($cliente) {
+    return isset($cliente[$clave]) && is_string($cliente[$clave]) ? trim($cliente[$clave]) : '';
+};
+$nombreCliente = $campoCliente('nombre');
+$apellidoCliente = $campoCliente('apellido');
+$rutCliente = $campoCliente('rut');
+$telefonoCliente = $campoCliente('telefono');
+$emailCliente = $campoCliente('email');
 
 if ($nombreCliente === '' || $apellidoCliente === '' || $rutCliente === '' || $telefonoCliente === '' || $emailCliente === '') {
     echo json_encode(['success' => false, 'message' => 'Faltan datos del cliente (nombre, apellido, RUT, teléfono y correo son obligatorios).']);
+    exit;
+}
+
+// Celular chileno (F2-7): se guarda siempre como "+56 9 1234 5678".
+$telefonoCliente = gmgTelefonoChile($telefonoCliente);
+if ($telefonoCliente === '') {
+    echo json_encode(['success' => false, 'message' => 'El teléfono no es válido. Ingresa un celular chileno, por ejemplo +56 9 1234 5678.']);
     exit;
 }
 
@@ -179,6 +196,33 @@ if ($resColumna && $resColumna->num_rows > 0) {
 
 $conexion->begin_transaction();
 try {
+    // Stock (E3-H6, INC-10, RF-024): se lee dentro de la transacción y con bloqueo
+    // (FOR UPDATE), así una compra simultánea no trabaja con un stock viejo. Si no
+    // alcanza, no se crea el pedido y se dice qué producto falta y cuántos quedan.
+    // El stock se descuenta al aprobar el pedido (F2-3), no aquí.
+    $listaStock = implode(',', array_map('intval', array_keys($productosDb)));
+    $resStock = $conexion->query("SELECT id_repuesto, stock FROM repuestos WHERE id_repuesto IN ($listaStock) FOR UPDATE");
+    if (!$resStock) {
+        throw new Exception('No se pudo revisar el stock');
+    }
+    $faltantes = [];
+    while ($filaStock = $resStock->fetch_assoc()) {
+        $idStock = (int)$filaStock['id_repuesto'];
+        if ($cantidadesPedidas[$idStock] > (int)$filaStock['stock']) {
+            $faltantes[] = ['id' => $idStock, 'nombre' => $productosDb[$idStock]['nombre'], 'disponible' => max(0, (int)$filaStock['stock'])];
+        }
+    }
+    if ($faltantes) {
+        $conexion->rollback();
+        $detalle = implode(', ', array_map(function ($f) {
+            return $f['nombre'] . ($f['disponible'] > 0 ? ' (quedan ' . $f['disponible'] . ')' : ' (sin stock)');
+        }, $faltantes));
+        echo json_encode(['success' => false,
+                          'message' => 'No hay stock suficiente de: ' . $detalle . '. Ajusta la cantidad e inténtalo de nuevo.',
+                          'sin_stock' => $faltantes], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     $idCliente = gmgObtenerOCrearCliente($conexion, $rutCliente, $nombreCliente, $apellidoCliente, $emailCliente, $telefonoCliente);
     if ($idCliente <= 0) {
         throw new Exception('No se pudo registrar al cliente');
@@ -227,14 +271,21 @@ if ($errorRegistro || $pedidoId <= 0) {
     exit;
 }
 
-// Aviso al administrador: pedido nuevo esperando revisión y aprobación.
-// Si el correo falla (SMTP mal configurado, etc.) no debe interrumpir
-// el checkout, por eso se ignora silenciosamente cualquier error aquí.
-try {
-    enviarCorreoNuevoPedido($conexion, $pedidoId);
-} catch (Throwable $e) {
-    error_log('[GMG Checkout] No se pudo enviar el aviso de pedido nuevo: ' . $e->getMessage());
-}
+// Aviso al administrador: pedido nuevo esperando revisión y aprobación (F4-6).
+// Se envía DESPUÉS de responder al navegador: el cliente no espera al servidor de correo
+// (hasta 15 s si está lento). Si el correo falla, no afecta la compra.
+register_shutdown_function(function () use ($conexion, $pedidoId) {
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    } elseif (function_exists('litespeed_finish_request')) {
+        litespeed_finish_request(); // Hostinger (LiteSpeed)
+    }
+    try {
+        enviarCorreoNuevoPedido($conexion, $pedidoId);
+    } catch (Throwable $e) {
+        error_log('[GMG Checkout] No se pudo enviar el aviso de pedido nuevo: ' . $e->getMessage());
+    }
+});
 
 // Preparar solicitud a Mercado Pago
 $base_url = $baseSitio;

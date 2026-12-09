@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatInput = document.getElementById('gmgChatInput');
     const chatSendBtn = document.getElementById('gmgChatSend');
     const chatFileInput = document.getElementById('gmgChatFileInput');
+    const chatCameraInput = document.getElementById('gmgChatCameraInput'); // cámara del celular
     const chatFileBtn = document.getElementById('gmgChatFileBtn');
     const chatMicBtn = document.getElementById('gmgChatMicBtn');
     const previewBar = document.getElementById('gmgChatPreviewBar');
@@ -23,6 +24,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const botonesAbrirChat = document.querySelectorAll('[data-abrir-chat], #gmgHomeChatCTA');
 
     const MAX_IMAGENES = 3;
+    const MAX_BYTES_IMAGEN = 4 * 1024 * 1024;
+    const TIPOS_IMAGEN = ['image/jpeg', 'image/png', 'image/webp'];
     const MAX_HISTORIAL_GUARDADO = 24; // turnos guardados en localStorage
     const STORAGE_KEY_SESION = 'gmg_chat_sesion_id';
     const STORAGE_KEY_HISTORIAL = 'gmg_chat_historial';
@@ -38,7 +41,9 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             let id = localStorage.getItem(STORAGE_KEY_SESION);
             if (!id) {
-                id = 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+                id = (window.crypto && typeof window.crypto.randomUUID === 'function')
+                    ? window.crypto.randomUUID()
+                    : 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
                 localStorage.setItem(STORAGE_KEY_SESION, id);
             }
             return id;
@@ -88,6 +93,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // =========================================================
     function toggleChat() {
         chatWindow.classList.toggle('active');
+        if (chatWindow.classList.contains('active') && window.gmgEvento) window.gmgEvento('chat_abierto'); // F4-3
+        if (chatToggleBtn) chatToggleBtn.setAttribute('aria-expanded', chatWindow.classList.contains('active') ? 'true' : 'false');
         if (chatWindow.classList.contains('active')) {
             chatHasBeenOpened = true;
             ocultarBurbujaProactiva();
@@ -97,7 +104,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function abrirChat() {
+        if (!chatWindow.classList.contains('active') && window.gmgEvento) window.gmgEvento('chat_abierto'); // F4-3
         chatWindow.classList.add('active');
+        if (chatToggleBtn) chatToggleBtn.setAttribute('aria-expanded', 'true');
         chatHasBeenOpened = true;
         ocultarBurbujaProactiva();
         scrollToBottom();
@@ -105,17 +114,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (chatToggleBtn) chatToggleBtn.addEventListener('click', toggleChat);
     if (chatCloseBtn) chatCloseBtn.addEventListener('click', toggleChat);
-    botonesAbrirChat.forEach(boton => boton.addEventListener('click', abrirChat));
+    botonesAbrirChat.forEach(boton => boton.addEventListener('click', () => {
+        abrirChat();
+        // Ficha de producto (F2-4): deja escrita la consulta con el nombre y el SKU para que el
+        // asistente sepa de qué repuesto se habla; el cliente la completa y la envía.
+        const pregunta = boton.dataset.chatPregunta;
+        if (pregunta && chatInput && !chatInput.value.trim()) {
+            chatInput.value = pregunta;
+            chatInput.focus();
+            chatInput.setSelectionRange(pregunta.length, pregunta.length);
+        }
+    }));
 
-    // El botón flotante también se puede usar con el teclado (Enter o Espacio).
-    if (chatToggleBtn) {
-        chatToggleBtn.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                toggleChat();
-            }
-        });
-    }
+    // El botón flotante es un <button> (F4-8): Enter y Espacio funcionan solos, sin código extra.
 
     // Avisos breves dentro del chat (reemplazan a las ventanas emergentes del navegador).
     let temporizadorAviso = null;
@@ -168,33 +179,65 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if (chatFileInput) {
-        chatFileInput.addEventListener('change', (e) => {
-            const files = Array.from(e.target.files || []);
-            let agregadas = 0;
-            let rechazadasPorTipo = false;
-
-            files.forEach(file => {
-                if (currentSelectedFiles.length >= MAX_IMAGENES) return;
-                if (!file.type.startsWith('image/')) {
-                    rechazadasPorTipo = true;
-                    return;
-                }
-                currentSelectedFiles.push({ file, dataUrl: null });
-                agregadas++;
-            });
-
-            if (rechazadasPorTipo) {
-                mostrarAvisoChat('Solo puedes adjuntar archivos de imagen (JPG, PNG, etc.).');
-            }
-            if (files.length > agregadas && !rechazadasPorTipo) {
-                mostrarAvisoChat('Puedes adjuntar un máximo de ' + MAX_IMAGENES + ' fotos por mensaje.');
-            }
-
-            chatFileInput.value = '';
-            renderPreviewList();
+    // Las fotos del celular pesan 3 a 8 MB y el servidor acepta hasta 4 MB (F1-8): antes de adjuntarlas
+    // se reducen a 1600 px por lado en JPEG (unos cientos de KB, suben rápido con datos móviles).
+    // Una foto chica se deja tal cual. (Con accept de JPG, PNG y WebP, el iPhone ya entrega sus fotos en JPEG.)
+    const LADO_MAXIMO = 1600;
+    function reducirFoto(file) {
+        const yaSirve = TIPOS_IMAGEN.includes(file.type) && file.size <= 1.5 * 1024 * 1024;
+        if (yaSirve) return Promise.resolve(file);
+        return new Promise((resolver) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                const escala = Math.min(1, LADO_MAXIMO / Math.max(img.naturalWidth, img.naturalHeight));
+                const lienzo = document.createElement('canvas');
+                lienzo.width = Math.round(img.naturalWidth * escala);
+                lienzo.height = Math.round(img.naturalHeight * escala);
+                lienzo.getContext('2d').drawImage(img, 0, 0, lienzo.width, lienzo.height);
+                URL.revokeObjectURL(url);
+                lienzo.toBlob((blob) => {
+                    resolver(blob ? new File([blob], (file.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : null);
+                }, 'image/jpeg', 0.85);
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); resolver(null); }; // formato que el navegador no puede abrir
+            img.src = url;
         });
     }
+
+    async function agregarFotos(input) {
+        const files = Array.from(input.files || []);
+        input.value = '';
+        let agregadas = 0;
+        let tipoInvalido = false;
+        let noSeAbrio = false;
+        for (const original of files) {
+            if (currentSelectedFiles.length >= MAX_IMAGENES) break;
+            // Lo mismo que revisa el servidor (F1-8): solo JPG, PNG o WebP, y de hasta 4 MB después de reducirla.
+            if (!TIPOS_IMAGEN.includes(original.type)) {
+                tipoInvalido = true;
+                continue;
+            }
+            const file = await reducirFoto(original);
+            if (!file || file.size > MAX_BYTES_IMAGEN) {
+                noSeAbrio = true;
+                continue;
+            }
+            currentSelectedFiles.push({ file, dataUrl: null });
+            agregadas++;
+        }
+        if (tipoInvalido) {
+            mostrarAvisoChat('Solo puedes adjuntar fotos JPG, PNG o WebP.');
+        } else if (noSeAbrio) {
+            mostrarAvisoChat('No pudimos abrir esa foto. Prueba con otra o sácala de nuevo.');
+        } else if (files.length > agregadas) {
+            mostrarAvisoChat('Puedes adjuntar un máximo de ' + MAX_IMAGENES + ' fotos por mensaje.');
+        }
+        renderPreviewList();
+    }
+
+    if (chatFileInput) chatFileInput.addEventListener('change', () => agregarFotos(chatFileInput));
+    if (chatCameraInput) chatCameraInput.addEventListener('change', () => agregarFotos(chatCameraInput));
 
     function renderPreviewList() {
         if (!previewList) return;
@@ -254,7 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const promptText = chip.getAttribute('data-prompt');
             if (promptText) {
                 if (chip.getAttribute('data-action') === 'upload') {
-                    chatFileInput.click();
+                    (chatCameraInput || chatFileInput).click(); // en el celular abre la cámara
                 } else {
                     // Los botones con data-atajo (Buscar repuesto, Despacho, Medios de pago)
                     // reciben una respuesta inmediata con la información configurada.
@@ -293,6 +336,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // =========================================================
     async function enviarMensaje(texto, atajo) {
         if (isWaitingResponse) return;
+        if (window.gmgEvento) window.gmgEvento('chat_mensaje', { atajo: atajo || '' }); // F4-3 (no se envía el texto)
 
         const filesToSend = currentSelectedFiles.slice();
         const dataUrlsToSend = filesToSend.map(f => f.dataUrl).filter(Boolean);
@@ -323,12 +367,17 @@ document.addEventListener('DOMContentLoaded', () => {
         filesToSend.forEach(item => formData.append('images[]', item.file));
         formData.append('sesion_id', sesionId);
         if (atajo) formData.append('atajo', atajo);
-        formData.append('historial', JSON.stringify(historialParaEnviar()));
+        // El historial ya no se envía: el servidor lo lee de la base (F1-4, INC-05).
+
+        // Si el servidor no responde en 30 s se corta la espera (el servidor ya se limita a 25 s).
+        const controlador = new AbortController();
+        const limiteEspera = setTimeout(() => controlador.abort(), 30000);
 
         try {
             const response = await fetch('backend/chat.php', {
                 method: 'POST',
-                body: formData
+                body: formData,
+                signal: controlador.signal
             });
 
             if (!response.ok) {
@@ -348,7 +397,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             id: item.id,
                             nombre: item.nombre,
                             precio: parseFloat(item.precio),
-                            imagen: item.imagen_url
+                            imagen: item.imagen_url,
+                            stock: item.stock === null || item.stock === undefined ? NaN : parseInt(item.stock, 10)
                         }, item.quantity);
                     });
                 }
@@ -366,11 +416,39 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (error) {
             console.error('Error al contactar con el backend (chat.php):', error);
             removeTypingIndicator();
-            appendBotMessage("⚠️ No pude conectarme en este momento. Revisa tu conexión a Internet e inténtalo de nuevo. Si el problema sigue, escríbenos por WhatsApp.", [], null, { animar: false });
+            const enlaceWhatsApp = chatWindow && chatWindow.dataset.whatsapp
+                ? ' [escríbenos por WhatsApp](' + chatWindow.dataset.whatsapp + ')'
+                : ' escríbenos por WhatsApp';
+            const aviso = error.name === 'AbortError'
+                ? 'La respuesta está tardando más de lo normal. Inténtalo de nuevo en un momento o' + enlaceWhatsApp + '.'
+                : '⚠️ No pude conectarme en este momento. Revisa tu conexión a Internet e inténtalo de nuevo. Si el problema sigue,' + enlaceWhatsApp + '.';
+            appendBotMessage(aviso, [], null, { animar: false });
         } finally {
+            clearTimeout(limiteEspera);
             isWaitingResponse = false;
             if (chatInput) chatInput.focus();
         }
+    }
+
+    // Seguir por WhatsApp con un resumen de la conversación (F3-6, E5-H7, RF-042):
+    // lo que preguntó el cliente (modelo, año, repuesto) y los repuestos que le mostró el asistente.
+    function resumenWhatsApp() {
+        const preguntas = historialConversacion.filter(t => t.rol === 'user' && t.texto).slice(-3).map(t => t.texto.trim());
+        const conProductos = historialConversacion.filter(t => t.rol === 'bot' && Array.isArray(t.productos) && t.productos.length).slice(-1)[0];
+        let texto = 'Hola, vengo del asistente de la página web.';
+        if (preguntas.length) texto += '\nMi consulta: ' + preguntas.join(' / ').slice(0, 400);
+        if (conProductos) {
+            texto += '\nRepuestos que me mostró: ' + conProductos.productos.slice(0, 3)
+                .map(p => p.nombre + (p.sku ? ' (SKU ' + p.sku + ')' : '')).join('; ');
+        }
+        return texto;
+    }
+    const chatWhatsappBtn = document.getElementById('gmgChatWhatsapp');
+    if (chatWhatsappBtn) {
+        chatWhatsappBtn.addEventListener('click', () => {
+            const base = chatWhatsappBtn.href.split('?')[0];
+            chatWhatsappBtn.href = base + '?text=' + encodeURIComponent(resumenWhatsApp());
+        });
     }
 
     function registrarTurnoHistorial(rol, texto, productos, mensajeId, imagenes) {
@@ -383,11 +461,6 @@ document.addEventListener('DOMContentLoaded', () => {
             hora: Date.now()
         });
         guardarHistorial(historialConversacion);
-    }
-
-    // Solo texto reciente (sin fotos) para enviar al backend como contexto
-    function historialParaEnviar() {
-        return historialConversacion.slice(-10).map(t => ({ rol: t.rol, texto: t.texto }));
     }
 
     function manejarInicioCheckout() {
@@ -468,28 +541,75 @@ document.addEventListener('DOMContentLoaded', () => {
         scrollToBottom();
     }
 
+    // Disponibilidad de la tarjeta (RF-013): la que manda el servidor o, en conversaciones
+    // guardadas antes de este cambio, la que corresponde al stock.
+    function disponibilidadDe(p) {
+        if (p.disponibilidad) return p.disponibilidad;
+        if (p.stock === undefined || p.stock === null || p.stock === '') return '';
+        const stock = parseInt(p.stock, 10) || 0;
+        if (stock <= 0) return 'Sin stock';
+        if (stock <= 3) return 'Últimas unidades';
+        return 'Disponible';
+    }
+
+    // Tarjetas de producto (F1-7). Todo dato va escapado y los botones no llevan código
+    // en línea: los atiende un solo listener por data-accion (ver más abajo).
     function construirHTMLProductos(products) {
         if (!products || products.length === 0) return '';
+        const formatoCLP = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 });
         let html = '<div class="gmg-chat-products">';
         products.forEach(p => {
             const img = p.imagen_url || 'img/placeholder-repuesto.svg';
-            const precio = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(p.precio);
+            const disponibilidad = disponibilidadDe(p);
+            const agotado = disponibilidad === 'Sin stock';
+            const claseDisponibilidad = agotado ? 'agotado' : (disponibilidad === 'Últimas unidades' ? 'pocas' : 'ok');
+            const meta = [p.modelo, p.sku ? 'SKU: ' + p.sku : ''].filter(Boolean).join(' | ');
+            // "Ver ficha" solo con rutas del propio sitio (nunca javascript: ni otro dominio).
+            const urlFicha = (p.url_ficha && !/^\s*([a-z][a-z0-9+.-]*:|\/\/)/i.test(p.url_ficha)) ? p.url_ficha : '';
             html += `
                 <div class="gmg-chat-product-card">
-                    <img src="${img}" class="gmg-chat-product-img" alt="${escapeHTML(p.nombre)}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
+                    <img src="${escapeHTML(img)}" class="gmg-chat-product-img" alt="${escapeHTML(p.nombre)}" loading="lazy" width="50" height="50">
                     <div class="gmg-chat-product-details">
                         <div class="gmg-chat-product-title">${escapeHTML(p.nombre)}</div>
-                        <div class="gmg-chat-product-meta">${escapeHTML(p.modelo)} | SKU: ${escapeHTML(p.sku)}</div>
-                        <div class="gmg-chat-product-price">${precio}</div>
+                        <div class="gmg-chat-product-meta">${escapeHTML(meta)}</div>
+                        <div class="gmg-chat-product-price">${formatoCLP.format(Number(p.precio) || 0)}</div>
+                        ${disponibilidad ? `<span class="gmg-disponibilidad gmg-disponibilidad--${claseDisponibilidad}">${escapeHTML(disponibilidad)}</span>` : ''}
                     </div>
-                    <button type="button" class="gmg-chat-btn-wa-mini" title="Añadir al carrito" style="background:#333; color:white; border:none; border-radius:4px; padding:5px 10px; cursor:pointer;" onclick="if(window.addToCartFromChat) window.addToCartFromChat({id: '${p.id}', nombre: '${escapeHTML(p.nombre).replace(/'/g, "\\'")}', precio: ${p.precio}, imagen: '${img}'}, 1)">
-                        🛒 Añadir
-                    </button>
-                </div>
-            `;
+                    <div class="gmg-chat-product-actions">
+                        <button type="button" class="gmg-chat-btn-add" data-accion="agregar"
+                                data-id="${escapeHTML(p.id)}" data-nombre="${escapeHTML(p.nombre)}"
+                                data-precio="${escapeHTML(p.precio)}" data-imagen="${escapeHTML(img)}"
+                                data-stock="${p.stock === undefined || p.stock === null ? '' : escapeHTML(p.stock)}"
+                                ${agotado ? 'disabled' : `aria-label="Añadir ${escapeHTML(p.nombre)} al carrito"`}>${agotado ? 'Sin stock' : '🛒 Añadir'}</button>
+                        ${urlFicha ? `<a class="gmg-chat-btn-ficha" href="${escapeHTML(urlFicha)}">Ver ficha</a>` : ''}
+                    </div>
+                </div>`;
         });
         html += '</div>';
         return html;
+    }
+
+    // Un solo listener para todas las tarjetas, nuevas o restauradas del historial.
+    if (chatMessages) {
+        chatMessages.addEventListener('click', (evento) => {
+            const boton = evento.target.closest('[data-accion="agregar"]');
+            if (!boton || boton.disabled || !window.addToCartFromChat) return;
+            window.addToCartFromChat({
+                id: boton.dataset.id,
+                nombre: boton.dataset.nombre,
+                precio: parseFloat(boton.dataset.precio) || 0,
+                imagen: boton.dataset.imagen,
+                stock: parseInt(boton.dataset.stock, 10) // NaN si no se conoce: decide el servidor al pagar
+            }, 1);
+        });
+        // Foto que no carga: se cambia por la genérica (el evento "error" no burbujea, se captura).
+        chatMessages.addEventListener('error', (evento) => {
+            const img = evento.target;
+            if (img && img.classList && img.classList.contains('gmg-chat-product-img') && !img.dataset.sinFoto) {
+                img.dataset.sinFoto = '1';
+                img.src = 'img/placeholder-repuesto.svg';
+            }
+        }, true);
     }
 
     function construirHTMLFeedback(mensajeId) {
@@ -515,7 +635,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     await fetch('backend/feedback_mensaje.php', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ mensaje_id: mensajeId, feedback: feedback })
+                        body: JSON.stringify({ mensaje_id: mensajeId, feedback: feedback, sesion_id: sesionId })
                     });
                 } catch (e) {
                     // Silencioso: el feedback es un extra, no bloquea la conversación
@@ -546,7 +666,9 @@ document.addEventListener('DOMContentLoaded', () => {
             scrollToBottom();
         }
 
-        if (!animar || !text) {
+        // Sin animación de escritura si el usuario pidió reducir el movimiento (RNF-026).
+        const reducirMovimiento = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!animar || !text || reducirMovimiento) {
             finalizar();
             return;
         }

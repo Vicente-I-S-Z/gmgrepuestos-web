@@ -1,12 +1,24 @@
 <?php
 /**
- * Referencia para el fix del Asistente IA (GMG Repuestos), auditoría 13-11-2026.
- * Ver docs/FIX_ASISTENTE_IA.md. Para usarlo: mover estas funciones a
- * backend/chat_busqueda.php (y agregar ese archivo a backend/.htaccess).
- * Las funciones puras se prueban con chat_busqueda_test.php y la consulta
- * contra el catálogo real con chat_busqueda_sqlite_test.php.
- * chatLlamarResponsesAPI, chatHistorialDesdeBD, chatIdsMostrados y
- * gmgLimiteSuperado necesitan red o MariaDB: solo se revisó su sintaxis.
+ * Búsqueda de productos e historial del Asistente IA - GMG Repuestos
+ *
+ * Historias: E5-H3 (buscar_productos), E5-H8 y E5-H15 (contexto de la
+ * conversación), E5-H6 (agregar al carrito solo lo mostrado), RF-013
+ * (disponibilidad). Incidentes: INC-05, INC-06. Especificación:
+ * docs/FIX_ASISTENTE_IA.md, sección 4.
+ *
+ * - Texto libre del cliente -> grupos de búsqueda: normaliza, pasa a
+ *   singular, quita género, entiende sinónimos chilenos ("balatas", "foco",
+ *   "burro de arranque") y deja fuera el modelo y el año.
+ * - chatConsultaBusqueda() arma el SQL con sentencias preparadas: primero
+ *   exige todas las palabras (AND) y, si no hay resultados, basta una (OR);
+ *   ordena por relevancia en el nombre y después por stock.
+ * - El historial que va a la IA se lee de la base (nunca del navegador) y
+ *   cada respuesta del bot lleva la lista numerada de productos que mostró.
+ *
+ * Archivo interno: bloqueado en backend/.htaccess. No carga otros archivos
+ * para poder probarse solo (tests/chat_busqueda_test.php, prueba con SQLite
+ * y con MariaDB en tests/).
  */
 
 /** minúsculas, sin tildes, solo letras, números y espacios. */
@@ -203,6 +215,80 @@ function chatConsultaBusqueda(array $args, int $limite = 8, bool $estricto = tru
     return [$sql, $tiposOrden . $tipos, array_merge($paramsOrden, $params)];
 }
 
+/**
+ * Búsqueda de la tienda (F2-5: E2-H3, E2-H7, INC-07): el buscador y sus sugerencias
+ * usan la misma normalización del chat (plurales, sinónimos, palabras vacías).
+ * Calza si el texto completo está en el SKU u OEM, o si TODAS las palabras aparecen
+ * (cada una en el nombre, la categoría, la descripción, el SKU, el OEM o los modelos
+ * compatibles; así "terminal swift" encuentra los terminales del Swift).
+ * Trabaja sobre las columnas de gmgSqlProductos() con el alias dado.
+ * Devuelve null si no hay nada que buscar; si no, la condición y el orden
+ * (SKU exacto, SKU que empieza igual, palabras en el nombre) con sus parámetros.
+ */
+function gmgBusquedaTienda(string $q, string $alias = 'p'): ?array {
+    $q = trim($q);
+    if ($q === '') {
+        return null;
+    }
+    // El texto completo va a un LIKE: %, _ y \ se buscan como letras, no como comodines.
+    $qLike = '%' . addcslashes($q, '%_\\') . '%';
+    $condicion = "($alias.sku LIKE ? OR $alias.codigo_oem LIKE ?)";
+    $tipos = 'ss';
+    $params = [$qLike, $qLike];
+
+    $grupos = chatGruposBusqueda($q);
+    $orden = ["CASE WHEN $alias.sku = ? THEN 0 WHEN $alias.sku LIKE ? THEN 1 ELSE 2 END"];
+    $tiposOrden = 'ss';
+    $paramsOrden = [$q, addcslashes($q, '%_\\') . '%'];
+    if ($grupos) {
+        $todas = [];
+        $puntaje = [];
+        foreach ($grupos as $grupo) {
+            $alternativas = [];
+            foreach ($grupo as $posicion => $raiz) {
+                $alternativas[] = "($alias.nombre LIKE ? OR $alias.categoria LIKE ? OR $alias.descripcion LIKE ?
+                                   OR $alias.sku LIKE ? OR $alias.codigo_oem LIKE ? OR $alias.modelo LIKE ?)";
+                $tipos .= 'ssssss';
+                array_push($params, "%$raiz%", "%$raiz%", "%$raiz%", "%$raiz%", "%$raiz%", "%$raiz%");
+                // Como en el chat: la palabra del cliente en el nombre vale 2 y un sinónimo 1.
+                $puntaje[] = "CASE WHEN $alias.nombre LIKE ? THEN " . ($posicion === 0 ? 2 : 1) . ' ELSE 0 END';
+                $tiposOrden .= 's';
+                $paramsOrden[] = "%$raiz%";
+            }
+            $todas[] = '(' . implode(' OR ', $alternativas) . ')';
+        }
+        $condicion = "($condicion OR (" . implode(' AND ', $todas) . '))';
+        $orden[] = '(' . implode(' + ', $puntaje) . ') DESC';
+    }
+    return [
+        'condicion' => $condicion, 'tipos' => $tipos, 'params' => $params,
+        'orden' => implode(', ', $orden), 'tipos_orden' => $tiposOrden, 'params_orden' => $paramsOrden,
+    ];
+}
+
+/**
+ * Privacidad del chat (F3-7, E5-H18, RNF-017): borra las conversaciones sin mensajes en los
+ * últimos $meses meses (por defecto 12). Los mensajes y sus repuestos se borran en cascada.
+ * La llama backend/limpiar_chat.php desde el cron de Hostinger. Devuelve cuántas borró.
+ */
+function chatBorrarConversacionesAntiguas(mysqli $conexion, int $meses = 12): int {
+    $meses = max(1, $meses);
+    $stmt = $conexion->prepare("DELETE c FROM conversaciones_chat c
+                                 WHERE c.creado_en < NOW() - INTERVAL ? MONTH
+                                   AND NOT EXISTS (SELECT 1 FROM mensajes_chat m
+                                                    WHERE m.id_conversacion = c.id_conversacion
+                                                      AND m.creado_en >= NOW() - INTERVAL ? MONTH)");
+    if (!$stmt) {
+        error_log('[GMG Chat] No se pudo preparar la limpieza de conversaciones: ' . $conexion->error);
+        return 0;
+    }
+    $stmt->bind_param('ii', $meses, $meses);
+    $stmt->execute();
+    $borradas = $stmt->affected_rows;
+    $stmt->close();
+    return max(0, $borradas);
+}
+
 /** Etiqueta de stock que entiende el cliente (RF-013). */
 function chatDisponibilidad(int $stock): string {
     if ($stock <= 0) return 'Sin stock';
@@ -258,63 +344,6 @@ function chatTextoRespuesta(array $respuesta): string {
 }
 
 /**
- * Llamada a la Responses API con presupuesto de tiempo y 1 reintento
- * (RNF-012). $limiteHasta = microtime(true) + 25 al empezar el mensaje.
- * Sin reasoning.summary ni reasoning.mode: el código nunca los lee.
- */
-function chatLlamarResponsesAPI(array $entrada, ?array $herramientas, float $limiteHasta): array {
-    $payload = [
-        'model' => AI_MODEL,
-        'input' => $entrada,
-        'reasoning' => ['effort' => 'low'],
-        'text' => ['format' => ['type' => 'text'], 'verbosity' => 'low'],
-        'max_output_tokens' => 1500,
-    ];
-    if ($herramientas) {
-        $payload['tools'] = $herramientas;
-        $payload['tool_choice'] = 'auto';
-    }
-    $cuerpo = json_encode($payload, JSON_UNESCAPED_UNICODE);
-    $resultado = ['success' => false, 'error' => 'Sin tiempo disponible', 'http_code' => 0];
-
-    for ($intento = 1; $intento <= 2; $intento++) {
-        $restante = (int)floor($limiteHasta - microtime(true));
-        if ($restante < 3) {
-            return $resultado;
-        }
-        $ch = curl_init(AI_API_URL);
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $cuerpo,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_TIMEOUT => min(20, $restante),
-            CURLOPT_SSL_VERIFYPEER => gmgCurlVerificarSsl(),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . AI_API_KEY],
-        ]);
-        $respuesta = curl_exec($ch);
-        $errorCurl = curl_error($ch);
-        $codigo = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        if ($errorCurl === '' && $codigo >= 200 && $codigo < 300) {
-            $datos = json_decode((string)$respuesta, true);
-            return is_array($datos)
-                ? ['success' => true, 'data' => $datos]
-                : ['success' => false, 'error' => 'Respuesta no válida de la API', 'http_code' => $codigo];
-        }
-        $detalle = json_decode((string)$respuesta, true)['error']['message'] ?? '';
-        $resultado = ['success' => false, 'error' => trim(($errorCurl ?: "HTTP $codigo") . ' ' . $detalle), 'http_code' => $codigo];
-
-        $reintentable = $codigo === 0 || $codigo === 429 || $codigo >= 500;
-        if (!$reintentable) {
-            return $resultado;
-        }
-        usleep(800000);
-    }
-    return $resultado;
-}
-
-/**
  * Historial de la conversación leído desde la base (no desde el navegador).
  * Llamar ANTES de guardar el mensaje actual, así no queda duplicado.
  */
@@ -348,31 +377,4 @@ function chatIdsMostrados(mysqli $conexion, int $idConversacion): array {
     $ids = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'id_repuesto'));
     $stmt->close();
     return $ids;
-}
-
-/**
- * Límite de solicitudes por IP con ventana fija (RNF-035, E10-H3).
- * Requiere la tabla limites_solicitudes (ver docs/FIX_ASISTENTE_IA.md).
- * Devuelve true si la IP ya superó el máximo en la ventana actual.
- */
-function gmgLimiteSuperado(mysqli $conexion, string $accion, int $maximo, int $segundos): bool {
-    $ip = $_SERVER['REMOTE_ADDR'] ?? 'sin-ip';
-    $clave = substr($accion, 0, 30) . ':' . hash('sha256', $ip);
-    $ahora = time();
-    $limiteVentana = $ahora - $segundos;
-    $stmt = $conexion->prepare("INSERT INTO limites_solicitudes (clave, ventana_inicio, contador) VALUES (?, ?, 1)
-        ON DUPLICATE KEY UPDATE
-            contador = IF(ventana_inicio <= ?, 1, contador + 1),
-            ventana_inicio = IF(ventana_inicio <= ?, ?, ventana_inicio)");
-    $stmt->bind_param('siiii', $clave, $ahora, $limiteVentana, $limiteVentana, $ahora);
-    $stmt->execute();
-    $stmt->close();
-
-    $stmt = $conexion->prepare("SELECT contador FROM limites_solicitudes WHERE clave = ?");
-    $stmt->bind_param('s', $clave);
-    $stmt->execute();
-    $fila = $stmt->get_result()->fetch_row();
-    $contador = (int)($fila[0] ?? 0);
-    $stmt->close();
-    return $contador > $maximo;
 }

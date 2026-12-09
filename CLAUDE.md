@@ -25,15 +25,41 @@ Fecha de término del proyecto: 18-12-2026.
 | `backend/` | Lógica: `config.php`, `entorno.php` (lee `.env`), `datos.php` (consultas), `chat*.php` (asistente), `admin_ui.php` (CSRF y cabecera del panel) |
 | `js/`, `css/` | `chat.js`, `cart.js`, `tienda.js`, `model-carousel.js` y sus estilos |
 | `BD_v2/` | Scripts SQL numerados (`01_estructura.sql`, `02_datos_catalogo.sql`, ...) y `catalogo_repuestos.csv` |
-| `docs/` | Plan, fix de la IA y código de referencia probado (`docs/referencia/`) |
+| `docs/` | Plan, fix de la IA, instrucciones del cierre y pendientes de Vicente |
+| `tests/` | Pruebas automáticas (búsqueda del chat, CP-42, CP-47) y Apache de prueba (no se publica) |
 | `arquitectura/` | Documentación 4+1 en HTML (no se publica) |
 
 ## Comandos útiles
 
 - Revisar sintaxis de un archivo: `php -l ruta/archivo.php`
-- Pruebas de la búsqueda del chat: `php docs/referencia/chat_busqueda_test.php`
-- Búsqueda contra el catálogo real (necesita `pdo_sqlite`): `php docs/referencia/chat_busqueda_sqlite_test.php BD_v2/catalogo_repuestos.csv`
+- Pruebas de la búsqueda del chat: `php tests/chat_busqueda_test.php`
+- Búsqueda contra el catálogo real (necesita `pdo_sqlite`): `php tests/chat_busqueda_sqlite_test.php BD_v2/catalogo_repuestos.csv`
+- Búsqueda, historial y límites contra MariaDB local (no deja cambios): `php tests/chat_busqueda_mariadb_test.php`
+- Herramienta `buscar_productos` del chat contra MariaDB (no deja cambios): `php tests/chat_herramienta_test.php`
+- Chat de punta a punta con una API de OpenAI falsa (`tests/fake_openai.php`, sin gastar tokens): `php tests/chat_historial_test.php` (historial), `php tests/chat_api_test.php` (tiempos, reintento, rondas y carrito; tarda unos 40 s) y `php tests/chat_abuso_test.php` (fotos, campos y límite por IP)
+- CSRF del panel (CP-42): `bash tests/cp42_csrf_panel.sh`; bloqueos del `.htaccess` con Apache real (CP-47): `bash tests/cp47_htaccess.sh`
+- Tarjetas del chat en un navegador real (Edge o Chrome sin ventana, con captura a 360 px): `php tests/chat_tarjetas_test.php`
+- Disponibilidad en las tarjetas de la tienda: `php tests/tienda_disponibilidad_test.php`
+- Stock en el checkout (CP-15, bloqueo `FOR UPDATE`, sin llegar a Mercado Pago): `php tests/checkout_stock_test.php`; tope de stock en el carrito (Edge sin ventana): `php tests/carrito_stock_test.php`
+- Descuento de stock al aprobar un pedido en el panel (F2-3, idempotente y con `FOR UPDATE`): `php tests/pedido_aprobar_test.php`
+- Ficha de producto (F2-4: contenido, SEO, 404, escape y, en Edge, chat y carrito a 360 y 1366 px; deja la base como estaba): `php tests/producto_ficha_test.php`
+- Buscador y sugerencias de la tienda (F2-5: CP-03 a CP-06, con Edge; deja la base como estaba): `php tests/buscador_test.php`
+- Paginación del listado de a 24 (F2-6, con Edge a 360 px): `php tests/paginacion_test.php`
+- Teléfono chileno en servidor, `cart.js` (con Node) y checkout (F2-7): `php tests/telefono_test.php`
+- Panel de productos: fotos subidas, edición rápida, CP-40, CP-41 y CP-46 (F2-8; borra los archivos de prueba al final): `php tests/panel_productos_test.php`
+- Fase 3 y 4 (todas terminan en "TODO OK"): `login_seguro_test` (F3-1), `limites_ip_test` (F3-3), `sql_preparado_test` (F3-4), `csp_test` (F3-5, Edge), `whatsapp_test` (F3-6, Edge), `privacidad_chat_test` (F3-7), `config_chatbot_test` (F3-8), `reposicion_test` (F3-9), `busquedas_vacias_test` (F3-10), `aviso_stock_test` (F3-11, Edge), `seo_test` (F4-1), `filtros_test` (F4-4), `accesibilidad_test` (F4-8, Edge): `php tests/<nombre>.php`
+- Fase 3 y 4, segunda parte: `cuentas_test` (F3-2 y F4-10), `chat_pedido_test` (F3-12), `pedido_correos_test` (F4-6), `importar_csv_test` (F4-5), `analitica_test` (F4-3, Edge), `auditoria_publica_test` (mi pedido y feedback); F4-2 (URLs legibles) se prueba en `cp47_htaccess.sh`
+- Foto con la cámara del celular en el chat (capture y reducción a 1600 px, Edge): `php tests/chat_camara_test.php`
+- Correos (SMTP falso `tests/fake_smtp.php`, remitente, base64, errores visibles en el panel y pantalla Correo): `php tests/correo_test.php`
+- Prueba de carga (F5-2, no es automática): `k6 run -e SITIO=https://gmgrepuestos.cl tests/k6/carga.js`
+- Paquete para Hostinger: `dist/subida_final/` (se rearma copiando todo menos `.claude`, `CLAUDE.md`, `docs`, `BD_v2`, `arquitectura`, `tests`, `.git`, `.env*`, `.git*`, `dist` y `skills-lock.json`); guía para subirlo y para todo lo que hace una persona: `docs/GUIA_HOSTINGER_PASO_A_PASO.md`
+- Skills instaladas en `.claude/skills/` (Ponytail y Emil Kowalski) con `npx skills add`; `skills-lock.json` permite reinstalarlas
+- `cp42_csrf_panel.sh` necesita `mysql` en el PATH: `export PATH="/c/xampp/php:/c/xampp/mysql/bin:$PATH"` antes de correrlo
+- Ver una página a 360 px reales con Edge sin ventana (no baja de unos 500 px): abrir `/tests/vista_ancho.html?ancho=360&url=/index.php%3Fq%3Dfiltro` y sacar la captura
+- Asistente con la IA REAL (gasta la clave del `.env` local; pedir permiso a Vicente antes): `php tests/chat_ia_real_test.php --confirmo-gasto` (informe en `docs/evidencias/resultados_F1-9.md`)
 - Servidor local: `php -S localhost:8000` desde esta carpeta, con una base local cargada desde `BD_v2/` y un `.env` de pruebas (`APP_ENV=pruebas`).
+- Armar el ambiente local en un computador nuevo (XAMPP, base `gmg_local` con stock de prueba): `docs/OTRO_COMPUTADOR.md`.
+- Levantar el sitio en localhost para otra persona del equipo (sin Claude Code): `docs/GUIA_LOCALHOST_PASO_A_PASO.md`
 
 ## Reglas que no se rompen
 

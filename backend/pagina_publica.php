@@ -22,10 +22,46 @@ function gmgH($texto) {
     return htmlspecialchars((string)$texto, ENT_QUOTES, 'UTF-8');
 }
 
-/** Fecha en formato chileno dd-mm-aaaa (historia E10-H14). */
-function gmgFechaChile($fecha = null) {
-    $marca = $fecha === null ? time() : (is_numeric($fecha) ? (int)$fecha : strtotime($fecha));
-    return $marca ? date('d-m-Y', $marca) : '';
+/**
+ * Formulario "Avísame cuando llegue" para un repuesto sin stock (F3-11, E2-H9, RF-016).
+ * Lo atiende js/tienda.js y lo guarda backend/registrar_aviso_stock.php (el mismo del chat).
+ * $plegado: en las tarjetas del listado va dentro de un <details> para no ocupar espacio.
+ */
+function gmgFormularioAvisoStock($idProducto, $plegado = true) {
+    $id = (int)$idProducto;
+    $formulario = '<form class="aviso-stock" data-producto-id="' . $id . '" novalidate>'
+        . '<label for="aviso-' . $id . '">Te avisamos apenas vuelva a haber stock</label>'
+        . '<div class="aviso-stock-fila"><input id="aviso-' . $id . '" type="text" name="contacto" maxlength="150" required'
+        . ' placeholder="Correo o celular (+56 9...)" autocomplete="email">'
+        . '<button type="submit">Avisarme</button></div>'
+        . '<p class="aviso-stock-msg" role="status" aria-live="polite"></p></form>';
+    echo $plegado ? '<details class="aviso-stock-plegado"><summary>🔔 Avísame cuando llegue</summary>' . $formulario . '</details>' : $formulario;
+}
+
+/** Texto a "slug" para URLs: "Óptica delantera 3ª gen." -> "optica-delantera-3a-gen". */
+function gmgSlug($texto) {
+    $texto = mb_strtolower(trim((string)$texto), 'UTF-8');
+    $texto = strtr($texto, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n', 'ª' => 'a', 'º' => 'o']);
+    return trim(preg_replace('/[^a-z0-9]+/', '-', $texto), '-');
+}
+
+/** ¿El servidor reescribe URLs? Lo marca el .htaccess (Apache o LiteSpeed); php -S no lo hace (F4-2). */
+function gmgReescrituraActiva() {
+    return !empty($_SERVER['GMG_REESCRITURA']) || !empty($_SERVER['REDIRECT_GMG_REESCRITURA']);
+}
+
+/**
+ * Dirección de la ficha de un repuesto, relativa al sitio (F4-2, E8-H3, RF-068):
+ * "repuestos/swift/optica-delantera-derecha-swift-3a-gen-255" si el servidor reescribe URLs,
+ * o "producto.php?id=255" si no (ambiente local). $modelos: texto "Baleno, Swift" (se usa el primero).
+ */
+function gmgUrlProducto($id, $nombre, $modelos = '') {
+    $id = (int)$id;
+    if (!gmgReescrituraActiva()) {
+        return 'producto.php?id=' . $id;
+    }
+    $modelo = gmgSlug(explode(',', (string)$modelos)[0]) ?: 'suzuki';
+    return 'repuestos/' . $modelo . '/' . (gmgSlug($nombre) ?: 'repuesto') . '-' . $id;
 }
 
 /**
@@ -59,12 +95,6 @@ function gmgDatosModelosPublicos($conexion) {
     return ['modelosInfo' => $modelosInfo, 'modelosCortosTexto' => $modelosCortosTexto];
 }
 
-/** Versión de un archivo (para que el navegador recargue CSS/JS solo cuando cambian). */
-function gmgVersionArchivo($rutaRelativa) {
-    $ruta = dirname(__DIR__) . '/' . $rutaRelativa;
-    return is_file($ruta) ? filemtime($ruta) : 1;
-}
-
 /**
  * Imprime el inicio de la página: <head> y encabezado con el menú.
  *
@@ -75,6 +105,10 @@ function gmgVersionArchivo($rutaRelativa) {
  *   canonical    Dirección canónica absoluta (opcional, historia E8-H8).
  *   robots       Valor de la etiqueta robots, ej. "noindex, follow" (opcional).
  *   css          Hojas de estilo adicionales (arreglo de rutas).
+ *   og_tipo      Tipo para redes sociales (por defecto "website"; la ficha usa "product").
+ *   og_imagen    Dirección absoluta de la imagen para redes sociales (opcional).
+ *   json_ld      Datos estructurados para buscadores (arreglo; se imprime como JSON-LD).
+ *   base         true: agrega <base href> a la raíz del sitio (la ficha con URL legible, F4-2).
  */
 function gmgCabeceraPublica(array $o = []) {
     $titulo = $o['titulo_completo'] ?? (($o['titulo'] ?? 'Inicio') . ' - GMG Repuestos');
@@ -86,6 +120,11 @@ function gmgCabeceraPublica(array $o = []) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<?php if (!empty($o['base'])): ?>
+    <?php // Solo la ruta (sin dominio): así el CSS y el JS se piden al mismo sitio que abrió el visitante,
+          // con o sin "www". Con el dominio de SITE_URL, la CSP ('self') los bloqueaba al entrar por el otro. ?>
+    <base href="<?php echo gmgH(rtrim((string)parse_url(gmgUrlBase(), PHP_URL_PATH), '/') . '/'); ?>">
+<?php endif; ?>
     <title><?php echo gmgH($titulo); ?></title>
     <meta name="description" content="<?php echo gmgH($descripcion); ?>">
 <?php if (!empty($o['canonical'])): ?>
@@ -94,11 +133,27 @@ function gmgCabeceraPublica(array $o = []) {
 <?php if (!empty($o['robots'])): ?>
     <meta name="robots" content="<?php echo gmgH($o['robots']); ?>">
 <?php endif; ?>
-    <meta property="og:type" content="website">
+    <meta property="og:type" content="<?php echo gmgH($o['og_tipo'] ?? 'website'); ?>">
     <meta property="og:locale" content="es_CL">
     <meta property="og:site_name" content="GMG Repuestos">
     <meta property="og:title" content="<?php echo gmgH($titulo); ?>">
     <meta property="og:description" content="<?php echo gmgH($descripcion); ?>">
+<?php if (!empty($o['canonical'])): ?>
+    <meta property="og:url" content="<?php echo gmgH($o['canonical']); ?>">
+<?php endif; ?>
+<?php if (!empty($o['og_imagen'])): ?>
+    <meta property="og:image" content="<?php echo gmgH($o['og_imagen']); ?>">
+<?php endif; ?>
+<?php if (!empty($o['json_ld'])): ?>
+    <script type="application/ld+json"><?php echo json_encode($o['json_ld'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP); ?></script>
+<?php endif; ?>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&display=swap">
+<?php $ga4 = (string)gmgEnv('GA4_ID', ''); if (preg_match('/^G-[A-Z0-9]{4,20}$/', $ga4)): // F4-3: solo con el ID de GMG en el .env ?>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=<?php echo gmgH($ga4); ?>"></script>
+    <script>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '<?php echo gmgH($ga4); ?>', { anonymize_ip: true });</script>
+<?php endif; ?>
 <?php foreach ($css as $hoja): ?>
     <link rel="stylesheet" href="<?php echo gmgH($hoja); ?>?v=<?php echo gmgVersionArchivo($hoja); ?>">
 <?php endforeach; ?>
@@ -122,6 +177,18 @@ function gmgCabeceraPublica(array $o = []) {
         </div>
     </header>
 <?php
+    // Banners del panel (F4-10, E6-H11): activos y vigentes, máximo 2, el más nuevo primero.
+    global $conexion;
+    $banners = [];
+    if (isset($conexion) && $conexion instanceof mysqli && !$conexion->connect_error) {
+        $r = @$conexion->query("SELECT mensaje, enlace FROM banners WHERE activo = 1 AND (vigente_hasta IS NULL OR vigente_hasta >= CURDATE()) ORDER BY creado_en DESC LIMIT 2");
+        $banners = $r ? $r->fetch_all(MYSQLI_ASSOC) : []; // sin la tabla (antes de BD_v2/09) no se muestra nada
+    }
+    foreach ($banners as $banner) {
+        $texto = gmgH($banner['mensaje']);
+        echo '    <div class="banner-tienda" role="note">' . ($banner['enlace'] ? '<a href="' . gmgH($banner['enlace']) . '">' . $texto . ' →</a>' : $texto) . "</div>
+";
+    }
 }
 
 /**
@@ -131,6 +198,7 @@ function gmgCabeceraPublica(array $o = []) {
  * $conexion        Conexión a la base de datos (para modelos y datos de contacto).
  * $o['scripts']    Scripts adicionales de la página (arreglo de rutas).
  * $o['modelos']    Resultado de gmgDatosModelosPublicos() si la página ya lo calculó.
+ * $o['whatsapp']   Mensaje inicial del botón flotante de WhatsApp (F3-6), según la página.
  */
 function gmgPiePublico($conexion, array $o = []) {
     $datos = $o['modelos'] ?? gmgDatosModelosPublicos($conexion);
@@ -193,9 +261,11 @@ function gmgPiePublico($conexion, array $o = []) {
     </footer>
 
 <?php
+    $whatsappMensaje = $o['whatsapp'] ?? null;
+    $bienvenidaChat = $contacto['bienvenida'] ?? ''; // F3-8: editable en el panel "Asistente"
     require __DIR__ . '/parciales/widgets_tienda.php';
 
-    $scripts = array_merge(['js/cart.js', 'js/chat.js'], $o['scripts'] ?? []);
+    $scripts = array_merge(['js/analitica.js', 'js/cart.js', 'js/chat.js'], $o['scripts'] ?? []);
     foreach ($scripts as $script) {
         echo '    <script src="' . gmgH($script) . '?v=' . gmgVersionArchivo($script) . '"></script>' . "\n";
     }

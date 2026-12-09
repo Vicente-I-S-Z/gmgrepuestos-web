@@ -98,11 +98,22 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.btn-add-cart').forEach(btn => {
         btn.addEventListener('click', () => {
             const producto = leerDatosProducto(btn);
-            addToCart(producto);
+            if (!addToCart(producto)) return;
             abrirCarrito();
             mostrarToast('Agregaste "' + producto.nombre + '" al carrito.', 'exito');
         });
     });
+
+    // Stock (F2-2, E3-H2, RF-020): el carrito no deja superar el stock conocido.
+    // Si no se conoce (producto guardado antes de este cambio), decide el servidor al pagar.
+    function cabeEnStock(item, cantidadNueva) {
+        return !Number.isFinite(item.stock) || cantidadNueva <= item.stock;
+    }
+    function avisarStock(item) {
+        mostrarToast(item.stock > 0
+            ? 'Solo quedan ' + item.stock + (item.stock === 1 ? ' unidad' : ' unidades') + ' de "' + item.nombre + '".'
+            : '"' + item.nombre + '" no tiene stock.', 'error');
+    }
 
     // Botones "Comprar ahora": compran un único producto de inmediato,
     // sin agregarlo al carrito persistente.
@@ -121,20 +132,27 @@ document.addEventListener('DOMContentLoaded', () => {
             nombre: btn.getAttribute('data-nombre'),
             precio: parseFloat(btn.getAttribute('data-precio')),
             imagen: btn.getAttribute('data-imagen'),
-            categoria: btn.getAttribute('data-categoria') || ''
+            categoria: btn.getAttribute('data-categoria') || '',
+            stock: parseInt(btn.getAttribute('data-stock'), 10)
         };
     }
 
+    /** Agrega 1 unidad. Devuelve false si ya no queda stock para otra. */
     function addToCart(product) {
-        const existingItem = cart.find(item => item.id === product.id);
-        if (existingItem) {
-            existingItem.quantity += 1;
-        } else {
-            cart.push({ ...product, quantity: 1, selected: true });
+        const existingItem = cart.find(item => String(item.id) === String(product.id));
+        const item = existingItem || { ...product, quantity: 0, selected: true };
+        if (Number.isFinite(product.stock)) item.stock = product.stock; // el dato más reciente de la página
+        if (!cabeEnStock(item, item.quantity + 1)) {
+            avisarStock(item);
+            return false;
         }
+        item.quantity += 1;
+        if (!existingItem) cart.push(item);
         promoAplicado = null;
         saveCart();
         updateCartUI();
+        if (window.gmgEvento) window.gmgEvento('add_to_cart', { currency: 'CLP', value: Number(item.precio) || 0, items: [window.gmgItemAnalitica(item, 1)] }); // F4-3
+        return true;
     }
 
     function removeFromCart(id) {
@@ -170,8 +188,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function moverAlCarrito(id) {
         const idx = guardados.findIndex(item => String(item.id) === String(id));
         if (idx === -1) return;
+        const existing = cart.find(i => String(i.id) === String(id));
+        if (existing && !cabeEnStock(existing, existing.quantity + 1)) {
+            avisarStock(existing);
+            return;
+        }
         const [item] = guardados.splice(idx, 1);
-        const existing = cart.find(i => String(i.id) === String(item.id));
         if (existing) {
             existing.quantity += 1;
         } else {
@@ -198,15 +220,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Exponer función para que el bot la pueda llamar desde chat.js
     window.addToCartFromChat = function(product, quantity) {
-        const existingItem = cart.find(item => item.id == product.id);
-        if (existingItem) {
-            existingItem.quantity += quantity;
-        } else {
-            cart.push({ ...product, quantity: quantity, selected: true });
+        const existingItem = cart.find(item => String(item.id) === String(product.id));
+        const item = existingItem || { ...product, quantity: 0, selected: true };
+        if (Number.isFinite(product.stock)) item.stock = product.stock;
+        if (!cabeEnStock(item, item.quantity + quantity)) {
+            avisarStock(item);
+            return;
         }
+        item.quantity += quantity;
+        if (!existingItem) cart.push(item);
         promoAplicado = null;
         saveCart();
         updateCartUI();
+        if (window.gmgEvento) window.gmgEvento('add_to_cart', { currency: 'CLP', value: (Number(item.precio) || 0) * quantity, items: [window.gmgItemAnalitica(item, quantity)], origen: 'chat' }); // F4-3
         abrirCarrito();
         mostrarToast('Agregaste "' + product.nombre + '" al carrito.', 'exito');
     };
@@ -333,6 +359,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const habilitado = seleccionados.length > 0;
         btnCheckout.disabled = !habilitado;
         btnCheckout.style.opacity = habilitado ? '1' : '0.5';
+        actualizarWhatsappCarrito(seleccionados, total);
+    }
+
+    // "Finalizar por WhatsApp" (F3-6, E3-H11, RF-029): el pedido armado con productos, cantidades y total.
+    function actualizarWhatsappCarrito(items, total) {
+        const btnWhatsappCarrito = document.getElementById('btn-whatsapp-carrito');
+        if (!btnWhatsappCarrito) return;
+        const base = btnWhatsappCarrito.href.split('?')[0];
+        const lineas = items.map(i => '- ' + i.quantity + ' x ' + i.nombre + ': $' + (i.precio * i.quantity).toLocaleString('es-CL'));
+        const texto = 'Hola, quiero comprar estos repuestos:\n' + lineas.join('\n') + '\nTotal: $' + total.toLocaleString('es-CL') + ' CLP'
+            + (promoAplicado ? ' (con el código ' + promoAplicado.codigo + ')' : '');
+        btnWhatsappCarrito.href = base + '?text=' + encodeURIComponent(texto);
+        btnWhatsappCarrito.hidden = items.length === 0;
     }
 
     // --- Seleccionar todos ---
@@ -483,6 +522,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function abrirModalCliente() {
+        if (window.gmgEvento) { // F4-3: el cliente empezó a pagar
+            const items = itemsSeleccionados();
+            window.gmgEvento('begin_checkout', { currency: 'CLP', value: calcularSubtotal(items), items: items.map(i => window.gmgItemAnalitica(i, i.quantity)) });
+        }
         // El aviso de "agregaste al carrito" no debe tapar el formulario.
         if (gmgToast) { clearTimeout(temporizadorToast); gmgToast.hidden = true; }
         limpiarErroresCliente();
@@ -554,9 +597,12 @@ document.addEventListener('DOMContentLoaded', () => {
         return dv === esperado;
     }
 
+    // Celular chileno (F2-7, RF-021): misma regla que gmgTelefonoChile() en el servidor.
+    // Acepta +56 9 1234 5678, 56912345678 o 912345678, con o sin espacios ni guiones.
     function validarTelefono(tel) {
-        const digitos = tel.replace(/\D/g, '');
-        return digitos.length >= 8;
+        let digitos = tel.replace(/\D/g, '');
+        if (digitos.length === 11 && digitos.startsWith('56')) digitos = digitos.slice(2);
+        return /^9\d{8}$/.test(digitos);
     }
 
     function validarEmail(email) {
@@ -584,7 +630,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!rut) errores.push(['clienteRut', 'errClienteRut', 'Escribe tu RUT.']);
             else if (!validarRut(rut)) errores.push(['clienteRut', 'errClienteRut', 'El RUT no es válido. Revisa que esté completo y con guion (ej: 12.345.678-9).']);
             if (!telefono) errores.push(['clienteTelefono', 'errClienteTelefono', 'Escribe tu teléfono.']);
-            else if (!validarTelefono(telefono)) errores.push(['clienteTelefono', 'errClienteTelefono', 'El teléfono debe tener al menos 8 números.']);
+            else if (!validarTelefono(telefono)) errores.push(['clienteTelefono', 'errClienteTelefono', 'Ingresa un celular chileno, por ejemplo +56 9 1234 5678.']);
             if (!email) errores.push(['clienteEmail', 'errClienteEmail', 'Escribe tu correo electrónico.']);
             else if (!validarEmail(email)) errores.push(['clienteEmail', 'errClienteEmail', 'El correo no es válido (ej: nombre@correo.cl).']);
             if (!acepta) errores.push(['clienteAcepta', 'errClienteAcepta', 'Para continuar debes aceptar los términos y condiciones y la política de privacidad.']);
@@ -635,6 +681,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     window.location.href = result.init_point;
                 } else {
+                    // Si faltó stock, el carrito toma el stock real para no volver a pasarse.
+                    if (Array.isArray(result.sin_stock)) {
+                        result.sin_stock.forEach(f => {
+                            const item = cart.find(i => String(i.id) === String(f.id));
+                            if (item) item.stock = parseInt(f.disponible, 10) || 0;
+                        });
+                        saveCart();
+                    }
                     mostrarErrorServidor(result.message || 'Hubo un error al procesar el pago.');
                     btnConfirmarCliente.style.display = 'block';
                     clienteFormSpinner.style.display = 'none';

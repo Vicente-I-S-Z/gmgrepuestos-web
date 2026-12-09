@@ -16,9 +16,7 @@ function gmgAdminH($texto) {
  * web envíe cambios al panel en nombre del administrador sin que lo sepa.
  */
 function gmgCsrfToken() {
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
-    }
+    gmgIniciarSesion(); // cookie protegida (F3-1)
     if (empty($_SESSION['gmg_csrf'])) {
         $_SESSION['gmg_csrf'] = bin2hex(random_bytes(32));
     }
@@ -51,8 +49,17 @@ function gmgAdminEnlaces($activo = '') {
         'catalogo'  => ['catalogo.php', 'Catálogo'],
         'asistente' => ['conocimiento.php', 'Asistente'],
         'avisos'    => ['avisos.php', 'Avisos de stock'],
+        'banners'   => ['banners.php', 'Banners'],
+        'reportes'  => ['reportes.php', 'Reportes'],
+        'usuarios'  => ['usuarios.php', 'Usuarios'],
+        'correo'    => ['correo_prueba.php', 'Correo'],
     ];
+    // El rol vendedor solo ve estas pantallas (F4-10, E1-H7).
+    $deVendedor = ['dashboard', 'productos', 'pedidos', 'avisos'];
     foreach ($enlaces as $clave => $datos) {
+        if (function_exists('gmgEsAdminCompleto') && !gmgEsAdminCompleto() && !in_array($clave, $deVendedor, true)) {
+            continue;
+        }
         echo '                <a href="' . gmgAdminH($datos[0]) . '"' . ($clave === $activo ? ' class="active"' : '') . '>' . gmgAdminH($datos[1]) . "</a>\n";
     }
 }
@@ -71,8 +78,8 @@ function gmgAdminCabecera($titulo, $activo) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo gmgAdminH($titulo); ?> - Panel administrador - GMG Repuestos</title>
     <meta name="robots" content="noindex, nofollow">
-    <link rel="stylesheet" href="../css/style.css?v=<?php echo time(); ?>">
-    <link rel="stylesheet" href="../css/admin.css?v=<?php echo time(); ?>">
+    <link rel="stylesheet" href="../css/style.css?v=<?php echo gmgVersionArchivo('css/style.css'); ?>">
+    <link rel="stylesheet" href="../css/admin.css?v=<?php echo gmgVersionArchivo('css/admin.css'); ?>">
 </head>
 <body class="admin-body">
 

@@ -59,6 +59,10 @@ document.addEventListener('DOMContentLoaded', () => {
         let temporizador = null;
         let indiceResaltado = -1;
 
+        function escapeHTML(texto) {
+            return String(texto ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
         input.addEventListener('input', () => {
             const q = input.value.trim();
             clearTimeout(temporizador);
@@ -133,20 +137,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
+            // Todo dato del producto va escapado (CP-06) y cada sugerencia abre su ficha (F2-4).
             let html = '';
             sugerencias.forEach(s => {
                 html += `
-                    <a href="index.php?q=${encodeURIComponent(s.sku)}" class="search-sugerencia-item">
-                        <img src="${s.imagen}" alt="" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
+                    <a href="${escapeHTML(s.url || ('producto.php?id=' + encodeURIComponent(s.id)))}" class="search-sugerencia-item">
+                        <img src="${escapeHTML(s.imagen)}" alt="" class="search-sugerencia-img">
                         <div class="search-sugerencia-info">
-                            <div class="search-sugerencia-nombre">${s.nombre}</div>
-                            <div class="search-sugerencia-sku">SKU: ${s.sku} · ${s.modelo}</div>
+                            <div class="search-sugerencia-nombre">${escapeHTML(s.nombre)}</div>
+                            <div class="search-sugerencia-sku">SKU: ${escapeHTML(s.sku)}${s.modelo ? ' · ' + escapeHTML(s.modelo) : ''}</div>
                         </div>
-                        <div class="search-sugerencia-precio">$${s.precio.toLocaleString('es-CL')}</div>
+                        <div class="search-sugerencia-precio">$${Number(s.precio).toLocaleString('es-CL')}</div>
                     </a>
                 `;
             });
             contenedor.innerHTML = html;
+            // Foto que no carga: la genérica (sin onerror en línea).
+            contenedor.querySelectorAll('.search-sugerencia-img').forEach(img => {
+                img.addEventListener('error', () => { img.src = 'img/placeholder-repuesto.svg'; }, { once: true });
+            });
             contenedor.classList.add('open');
         }
 
@@ -165,6 +174,54 @@ document.addEventListener('DOMContentLoaded', () => {
             indiceResaltado = -1;
         }
     })();
+
+    // =========================================================
+    // Aviso de reposición en la tarjeta y la ficha (F3-11, E2-H9, RF-016)
+    // =========================================================
+    document.addEventListener('submit', async (evento) => {
+        const form = evento.target.closest('form.aviso-stock');
+        if (!form) return;
+        evento.preventDefault();
+        const input = form.querySelector('input[name="contacto"]');
+        const boton = form.querySelector('button[type="submit"]');
+        const mensaje = form.querySelector('.aviso-stock-msg');
+        const contacto = input.value.trim();
+        const digitos = contacto.replace(/\D/g, '');
+        const esCorreo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contacto);
+        const esCelular = /^(56)?9\d{8}$/.test(digitos);
+        mensaje.classList.remove('is-error', 'is-ok');
+        if (!esCorreo && !esCelular) {
+            mensaje.textContent = 'Escribe un correo o un celular chileno (por ejemplo +56 9 1234 5678).';
+            mensaje.classList.add('is-error');
+            input.focus();
+            return;
+        }
+        let sesionId = '';
+        try { sesionId = localStorage.getItem('gmg_chat_sesion_id') || ''; } catch (e) { /* sin localStorage */ }
+        boton.disabled = true;
+        mensaje.textContent = 'Enviando...';
+        try {
+            const resp = await fetch('backend/registrar_aviso_stock.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ producto_id: parseInt(form.dataset.productoId, 10), contacto: contacto, sesion_id: sesionId })
+            });
+            const data = await resp.json();
+            mensaje.textContent = data.mensaje || 'No se pudo registrar el aviso. Intenta de nuevo.';
+            if (data.status === 'success') {
+                mensaje.classList.add('is-ok');
+                input.value = '';
+                input.disabled = true;
+            } else {
+                mensaje.classList.add('is-error');
+                boton.disabled = false;
+            }
+        } catch (e) {
+            mensaje.textContent = 'No pudimos registrar el aviso en este momento. Inténtalo de nuevo o escríbenos por WhatsApp.';
+            mensaje.classList.add('is-error');
+            boton.disabled = false;
+        }
+    });
 
     // =========================================================
     // Mini carrusel de imágenes en cada tarjeta de producto
