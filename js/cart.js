@@ -162,6 +162,24 @@ document.addEventListener('DOMContentLoaded', () => {
         updateCartUI();
     }
 
+    /** Cambia la cantidad de un producto del carrito (mínimo 1, máximo el stock conocido). */
+    function cambiarCantidad(id, cantidadNueva) {
+        const item = cart.find(i => String(i.id) === String(id));
+        if (!item) return;
+        let cantidad = parseInt(cantidadNueva, 10);
+        if (!Number.isFinite(cantidad) || cantidad < 1) cantidad = 1;
+        if (!cabeEnStock(item, cantidad)) {
+            avisarStock(item);
+            cantidad = Math.max(1, item.stock);
+        }
+        if (cantidad !== item.quantity) {
+            item.quantity = cantidad;
+            promoAplicado = null;
+            saveCart();
+        }
+        updateCartUI();
+    }
+
     function toggleSelected(id, seleccionado) {
         const item = cart.find(i => String(i.id) === String(id));
         if (item) item.selected = seleccionado;
@@ -276,7 +294,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     <img src="${item.imagen}" alt="${item.nombre}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
                     <div class="cart-item-details">
                         <div class="cart-item-title">${item.nombre}</div>
-                        <div class="cart-item-price">$${item.precio.toLocaleString('es-CL')} CLP x ${item.quantity}</div>
+                        <div class="cart-item-price">$${item.precio.toLocaleString('es-CL')} CLP</div>
+                        <div class="cart-item-cantidad">
+                            <button type="button" class="cart-cantidad-btn" data-id="${item.id}" data-paso="-1" aria-label="Quitar una unidad" ${item.quantity <= 1 ? 'disabled' : ''}>−</button>
+                            <input type="number" class="cart-cantidad-input" data-id="${item.id}" value="${item.quantity}" min="1" ${Number.isFinite(item.stock) ? `max="${item.stock}"` : ''} inputmode="numeric" aria-label="Cantidad">
+                            <button type="button" class="cart-cantidad-btn" data-id="${item.id}" data-paso="1" aria-label="Agregar una unidad" ${Number.isFinite(item.stock) && item.quantity >= item.stock ? 'disabled' : ''}>+</button>
+                        </div>
                         <div class="cart-item-links">
                             <button class="cart-item-remove" data-id="${item.id}">Eliminar</button>
                             <button class="cart-item-guardar" data-id="${item.id}">Guardar para después</button>
@@ -291,6 +314,16 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             cartItemsContainer.querySelectorAll('.cart-item-guardar').forEach(btn => {
                 btn.addEventListener('click', (e) => guardarParaDespues(e.target.getAttribute('data-id')));
+            });
+            cartItemsContainer.querySelectorAll('.cart-cantidad-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const item = cart.find(i => String(i.id) === String(btn.dataset.id));
+                    if (item) cambiarCantidad(item.id, item.quantity + Number(btn.dataset.paso));
+                });
+            });
+            cartItemsContainer.querySelectorAll('.cart-cantidad-input').forEach(input => {
+                input.addEventListener('change', () => cambiarCantidad(input.dataset.id, input.value));
+                input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
             });
             cartItemsContainer.querySelectorAll('.cart-item-checkbox').forEach(chk => {
                 chk.addEventListener('change', (e) => toggleSelected(e.target.getAttribute('data-id'), e.target.checked));

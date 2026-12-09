@@ -563,6 +563,56 @@ footer p {
     font-size: 0.88rem;
 }
 
+/* Selector de cantidad del carrito: − número + */
+.cart-item-cantidad {
+    display: inline-flex;
+    align-items: stretch;
+    margin-top: 8px;
+    border: 1px solid #ddd;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+
+.cart-cantidad-btn {
+    width: 34px;
+    min-height: 34px;
+    border: none;
+    background: #f3f3f3;
+    color: var(--color-principal);
+    font-size: 1.1rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.cart-cantidad-btn:hover:not(:disabled) {
+    background: var(--color-acento);
+    color: #fff;
+}
+
+.cart-cantidad-btn:disabled {
+    color: #bbb;
+    cursor: not-allowed;
+}
+
+.cart-cantidad-input {
+    width: 44px;
+    border: none;
+    border-left: 1px solid #ddd;
+    border-right: 1px solid #ddd;
+    text-align: center;
+    font-size: 16px; /* 16px evita que iOS haga zoom al tocarlo */
+    font-weight: 700;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.cart-cantidad-input::-webkit-outer-spin-button,
+.cart-cantidad-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
 .cart-item-remove {
     background: none;
     border: none;
