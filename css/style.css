@@ -479,12 +479,14 @@ footer p {
     width: 370px;
     max-width: 100%;
     height: 100vh;
+    height: 100dvh; /* alto visible real en celular (100vh incluye la barra del navegador) */
     background: white;
     box-shadow: var(--shadow-lg);
     z-index: 10001; /* Por encima del widget de chat (9999) para que el carrito nunca quede tapado */
     transition: right 0.3s ease;
     display: flex;
     flex-direction: column;
+    overflow-y: auto; /* si la ventana es baja, el panel baja completo en vez de cortar el pie */
 }
 
 .cart-sidebar.open {
@@ -525,6 +527,7 @@ footer p {
 .cart-items {
     flex-grow: 1;
     overflow-y: auto;
+    min-height: 260px; /* área de productos más amplia aunque la ventana sea baja */
     padding: 20px 24px;
 }
 
@@ -765,6 +768,29 @@ main > h2::before {
     .cart-sidebar {
         width: 100%;
         right: -100%;
+    }
+    /* Carrito en celular: la lista de productos conserva espacio y los bloques de abajo se compactan */
+    .cart-sidebar {
+        overflow-y: auto; /* todo el panel baja junto: nada queda cortado bajo la pantalla */
+        overscroll-behavior: contain;
+    }
+    .cart-header {
+        padding: 14px 18px;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+    }
+    .cart-items {
+        flex: 0 0 auto;
+        overflow-y: visible;
+        min-height: 120px;
+        padding: 14px 18px;
+    }
+    .cart-footer {
+        padding: 12px 18px;
+    }
+    .cart-total {
+        margin-bottom: 10px;
     }
     .section-title {
         font-size: 1.5rem;
@@ -1336,6 +1362,24 @@ main > h2::before {
     background: var(--color-acento);
 }
 
+/* Celular: "Complemente su compra" más compacto para dejar espacio a los productos del carrito */
+@media (max-width: 768px) {
+    .cart-relacionados {
+        padding: 8px 18px;
+    }
+    .cart-relacionados-heading {
+        margin-bottom: 6px;
+    }
+    .cart-relacionado-card {
+        flex-basis: 96px;
+        padding: 6px;
+    }
+    .cart-relacionado-card img {
+        height: 40px;
+        margin-bottom: 4px;
+    }
+}
+
 .cart-promo {
     display: flex;
     gap: 6px;
@@ -1603,6 +1647,10 @@ nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .close-cart, .cliente-modal-close { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .cliente-modal-close { top: 8px; right: 8px; }
 .cart-item-remove, .cart-item-guardar, .cart-item-mover { min-height: 44px; min-width: 44px; padding: 0 8px; }
+/* Acciones del producto en el carrito: lado a lado y sin el espacio extra de los 44 px (el área táctil sigue siendo de 32 px) */
+.cart-item-links { gap: 0 6px; margin-top: 2px; }
+.cart-item-links .cart-item-remove,
+.cart-item-links .cart-item-guardar { min-height: 32px; min-width: 0; margin-top: 0; padding: 0 4px; font-size: 0.7rem; white-space: nowrap; }
 .cart-promo input, .cart-promo button { min-height: 44px; }
 .cart-checkbox-label { min-height: 44px; display: flex; align-items: center; gap: 10px; }
 .cart-checkbox-label input[type="checkbox"], .cart-item input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--color-acento); }

@@ -90,7 +90,12 @@ function gmgAmbiente() {
 /** ¿Se está ejecutando en un computador local de desarrollo? */
 function gmgEsLocal() {
     $host = strtolower(preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? ''));
-    return $host === 'localhost' || $host === '127.0.0.1' || $host === '::1' || $host === '[::1]' || $host === '';
+    if ($host === 'localhost' || $host === '127.0.0.1' || $host === '::1' || $host === '[::1]' || $host === '') {
+        return true;
+    }
+    // Solo en pruebas: una IP de red privada (192.168.x.x, 10.x.x.x, 172.16-31.x.x) permite abrir el sitio desde el celular.
+    return gmgEnv('APP_ENV', '') === 'pruebas'
+        && preg_match('/^(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/', $host) === 1;
 }
 
 /**
