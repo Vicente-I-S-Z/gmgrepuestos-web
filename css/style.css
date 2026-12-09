@@ -479,6 +479,7 @@ footer p {
     width: 370px;
     max-width: 100%;
     height: 100vh;
+    height: 100dvh; /* alto visible real en celular (100vh incluye la barra del navegador) */
     background: white;
     box-shadow: var(--shadow-lg);
     z-index: 10001; /* Por encima del widget de chat (9999) para que el carrito nunca quede tapado */
@@ -765,6 +766,29 @@ main > h2::before {
     .cart-sidebar {
         width: 100%;
         right: -100%;
+    }
+    /* Carrito en celular: la lista de productos conserva espacio y los bloques de abajo se compactan */
+    .cart-sidebar {
+        overflow-y: auto; /* todo el panel baja junto: nada queda cortado bajo la pantalla */
+        overscroll-behavior: contain;
+    }
+    .cart-header {
+        padding: 14px 18px;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+    }
+    .cart-items {
+        flex: 0 0 auto;
+        overflow-y: visible;
+        min-height: 120px;
+        padding: 14px 18px;
+    }
+    .cart-footer {
+        padding: 12px 18px;
+    }
+    .cart-total {
+        margin-bottom: 10px;
     }
     .section-title {
         font-size: 1.5rem;
@@ -1334,6 +1358,24 @@ main > h2::before {
 
 .cart-relacionado-add:hover {
     background: var(--color-acento);
+}
+
+/* Celular: "Complemente su compra" más compacto para dejar espacio a los productos del carrito */
+@media (max-width: 768px) {
+    .cart-relacionados {
+        padding: 8px 18px;
+    }
+    .cart-relacionados-heading {
+        margin-bottom: 6px;
+    }
+    .cart-relacionado-card {
+        flex-basis: 96px;
+        padding: 6px;
+    }
+    .cart-relacionado-card img {
+        height: 40px;
+        margin-bottom: 4px;
+    }
 }
 
 .cart-promo {
