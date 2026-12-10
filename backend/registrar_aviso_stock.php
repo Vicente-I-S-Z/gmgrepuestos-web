@@ -38,7 +38,6 @@ if (mb_strlen($sesionId) > 64) {
     $sesionId = mb_substr($sesionId, 0, 64);
 }
 
-// Verificar que el producto exista
 $check = $conexion->prepare("SELECT id_repuesto AS id, nombre FROM repuestos WHERE id_repuesto = ? LIMIT 1");
 $check->bind_param("i", $productoId);
 $check->execute();

@@ -178,20 +178,6 @@ nav a:hover {
 /* =========================================================
    Hero (solo en la vista de selección de modelo)
    ========================================================= */
-.hero-band {
-    width: 100vw;
-    position: relative;
-    left: 50%;
-    margin-left: -50vw;
-    background: var(--color-principal);
-    background-image:
-        repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.025) 0px, rgba(255, 255, 255, 0.025) 2px, transparent 2px, transparent 22px);
-    color: var(--color-fondo);
-    padding: 60px 20px 68px;
-    text-align: center;
-    overflow: hidden;
-}
-
 .hero-band-inner {
     max-width: 780px;
     margin: 0 auto;
@@ -791,10 +777,6 @@ main > h2::before {
     .btn-search {
         padding: 13px;
         margin-top: 2px;
-    }
-
-    .hero-band {
-        padding: 44px 20px 52px;
     }
 
     /* Carrusel horizontal deslizable en móvil */
@@ -1728,7 +1710,7 @@ body { padding-bottom: 0; }
     .contacto-mapa iframe { height: 260px; }
 }
 
-/* ---- Página de resultado del pago (antes estaba escrito dentro de la propia página) ---- */
+/* ---- Página de resultado del pago ---- */
 .result-container { max-width: 600px; margin: 50px auto; background: var(--color-fondo); padding: 30px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; }
 .result-container h1 { font-size: 1.6rem; margin-bottom: 12px; }
 .result-container .icon { font-size: 4rem; margin-bottom: 20px; }

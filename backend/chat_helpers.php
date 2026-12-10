@@ -15,7 +15,6 @@ function chatVerificarLimite() {
     if (!isset($_SESSION['gmg_chat_timestamps']) || !is_array($_SESSION['gmg_chat_timestamps'])) {
         $_SESSION['gmg_chat_timestamps'] = [];
     }
-    // Solo dejar los timestamps dentro de la ventana de tiempo
     $_SESSION['gmg_chat_timestamps'] = array_values(array_filter(
         $_SESSION['gmg_chat_timestamps'],
         function ($t) use ($ahora) { return ($ahora - $t) < CHAT_RATE_LIMIT_WINDOW; }
@@ -110,8 +109,7 @@ function chatGuardarMensaje($conexion, $conversacionId, $rol, $contenido, $produ
     $id = (int)$conexion->insert_id;
     $stmt->close();
 
-    // Base v2: los repuestos que el bot mostró se guardan en la tabla
-    // intermedia mensaje_repuestos (antes era un JSON en productos_json).
+    // Los repuestos que el bot mostró se guardan en la tabla intermedia mensaje_repuestos.
     if (!empty($productos)) {
         $insProd = $conexion->prepare("INSERT INTO mensaje_repuestos (id_mensaje, id_repuesto, orden) VALUES (?, ?, ?)");
         $orden = 1;
@@ -347,7 +345,7 @@ function chatExtraerAddToCart(&$texto, $productos) {
  * Limpia la respuesta de la IA antes de mostrarla y guardarla (hallazgo de F1-9):
  * - quita la línea interna "[Productos mostrados en esta respuesta: ...]", que la IA
  *   a veces imita del historial (el cliente nunca debe verla; el historial la agrega solo);
- * - cambia los guiones largos por comas (estilo del sitio, CLAUDE.md).
+ * - cambia los guiones largos por comas (estilo del sitio).
  */
 function chatLimpiarRespuesta(string $texto): string {
     $texto = preg_replace('/[ \t]*\[Productos mostrados en esta respuesta:[^\]]*\]/u', '', $texto);
@@ -438,7 +436,6 @@ function chatArmarMensajesBase($systemPrompt, $historial, $mensaje, $imagenes) {
         }
     }
 
-    // Mensaje actual (con imágenes si las hay)
     if (!empty($imagenes)) {
         $contenido = [];
         $contenido[] = ['type' => 'input_text', 'text' => $mensaje !== '' ? $mensaje : 'Por favor identifica qué repuesto es el de esta foto y si lo tienen disponible en la tienda para Suzuki.'];

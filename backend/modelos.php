@@ -2,9 +2,7 @@
 /**
  * Modelos Suzuki: lista centralizada y utilidades.
  *
- * Desde la base de datos v2 los modelos viven en la tabla `modelos`
- * (nombre, slug, imagen de portada y orden), así que ya no hay una lista
- * escrita a mano en este archivo:
+ * Los modelos viven en la tabla `modelos` (nombre, slug, imagen de portada y orden):
  * - Para agregar un modelo nuevo basta con insertarlo en `modelos` y crear
  *   sus versiones en `vehiculos`.
  * - En la portada solo aparecen los modelos que tienen al menos un repuesto

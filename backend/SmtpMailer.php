@@ -3,7 +3,7 @@
  * Cliente SMTP mínimo, sin dependencias externas (no requiere Composer ni
  * PHPMailer instalado). Habla el protocolo SMTP directamente por un socket
  * de PHP, soportando conexión SSL implícita (puerto 465) o STARTTLS
- * (puerto 587) con autenticación AUTH LOGIN — el esquema estándar que
+ * (puerto 587) con autenticación AUTH LOGIN, el esquema estándar que
  * ofrecen los correos de hPanel en Hostinger.
  *
  * Uso:

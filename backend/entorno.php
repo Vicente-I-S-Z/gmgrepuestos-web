@@ -6,7 +6,7 @@
  * E10-H11 (ambientes separados: pruebas y producción).
  *
  * Idea simple: las contraseñas y claves (base de datos, Mercado Pago,
- * correo, inteligencia artificial) ya no se escriben dentro de los archivos
+ * correo, inteligencia artificial) no se escriben dentro de los archivos
  * PHP. Viven en un archivo aparte llamado ".env" que NO se sube a Git y que
  * en el hosting conviene dejar FUERA de public_html.
  *

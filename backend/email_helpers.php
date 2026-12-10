@@ -16,7 +16,7 @@
  * Ambas funciones son "a prueba de fallos": si el correo no se pudo
  * enviar (credenciales SMTP mal puestas, servidor caído, EMAIL_ENABLED
  * en false, cliente sin correo registrado, etc.) simplemente no hacen
- * nada y devuelven ['success' => false, 'error' => '...'] — NUNCA lanzan
+ * nada y devuelven ['success' => false, 'error' => '...']. NUNCA lanzan
  * una excepción hacia quien las llama, para no romper el checkout ni el
  * panel de administrador por un problema de correo.
  */
@@ -36,8 +36,7 @@ function emailEnviar($destinatarioEmail, $destinatarioNombre, $asunto, $htmlBody
     if (empty($destinatarioEmail) || !filter_var($destinatarioEmail, FILTER_VALIDATE_EMAIL)) {
         return ['success' => false, 'error' => 'Correo de destino inválido o vacío'];
     }
-    // El remitente es la misma casilla con que se inicia sesión en el SMTP: Hostinger rechaza enviar
-    // "desde" otra dirección (antes era Ventas@ fijo aunque SMTP_USER fuera otra casilla).
+    // El remitente es la misma casilla con que se inicia sesión en el SMTP: Hostinger rechaza enviar "desde" otra dirección.
     $remitente = filter_var(SMTP_USER, FILTER_VALIDATE_EMAIL) ? SMTP_USER : SMTP_FROM_EMAIL;
     try {
         $mailer = new SmtpMailer(SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS);

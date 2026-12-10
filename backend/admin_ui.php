@@ -100,3 +100,34 @@ function gmgAdminCabecera($titulo, $activo) {
 function gmgAdminPie() {
     echo "</body>\n</html>\n";
 }
+
+/** Etiqueta de color del estado del pedido (aprobación manual del administrador). */
+function badgeEstado($estado) {
+    $clases = [
+        'aprobado' => 'badge-aprobado',
+        'pendiente' => 'badge-pendiente',
+        'rechazado' => 'badge-rechazado',
+        'error' => 'badge-error',
+    ];
+    $clase = $clases[$estado] ?? 'badge-pendiente';
+    return '<span class="badge ' . $clase . '">' . gmgAdminH($estado) . '</span>';
+}
+
+// Resultado del pago informado por Mercado Pago (independiente del Estado,
+// que es la aprobación manual del administrador; ver mercadopago_return.php).
+function badgePago($pagoEstado) {
+    $clases = [
+        'recibido' => 'badge-aprobado',
+        'pendiente' => 'badge-pendiente',
+        'rechazado' => 'badge-rechazado',
+    ];
+    $etiquetas = [
+        'recibido' => 'Pago recibido',
+        'pendiente' => 'Sin pago',
+        'rechazado' => 'Pago rechazado',
+    ];
+    $pagoEstado = $pagoEstado ?: 'pendiente';
+    $clase = $clases[$pagoEstado] ?? 'badge-pendiente';
+    $etiqueta = $etiquetas[$pagoEstado] ?? ucfirst($pagoEstado);
+    return '<span class="badge ' . $clase . '">' . gmgAdminH($etiqueta) . '</span>';
+}

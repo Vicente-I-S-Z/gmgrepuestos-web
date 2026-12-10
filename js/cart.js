@@ -40,6 +40,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.gmgMostrarToast = mostrarToast;
 
+    // Escapa texto antes de insertarlo como HTML (nombres e imágenes vienen de la base o de localStorage).
+    function escapeHTML(texto) {
+        return String(texto ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
     let cart = JSON.parse(localStorage.getItem('gmg_cart')) || [];
     // Compatibilidad con carritos guardados antes de esta actualización
     cart.forEach(item => { if (typeof item.selected === 'undefined') item.selected = true; });
@@ -57,10 +62,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let relacionadosCategoriaCargada = null;
 
-    // Initialize cart UI
     updateCartUI();
 
-    // Event Listeners for Cart Sidebar
     // Minimiza el widget de chat (si está abierto) sin borrar la conversación,
     // para que nunca quede tapando al carrito.
     function minimizeChatIfOpen() {
@@ -94,7 +97,6 @@ document.addEventListener('DOMContentLoaded', () => {
         cartOverlay.addEventListener('click', cerrarCarrito);
     }
 
-    // Add to Cart buttons
     document.querySelectorAll('.btn-add-cart').forEach(btn => {
         btn.addEventListener('click', () => {
             const producto = leerDatosProducto(btn);
@@ -137,21 +139,21 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
-    /** Agrega 1 unidad. Devuelve false si ya no queda stock para otra. */
-    function addToCart(product) {
+    /** Agrega unidades (1 por defecto). Devuelve false si no hay stock para ellas. */
+    function addToCart(product, cantidad = 1, extraAnalitica = {}) {
         const existingItem = cart.find(item => String(item.id) === String(product.id));
         const item = existingItem || { ...product, quantity: 0, selected: true };
         if (Number.isFinite(product.stock)) item.stock = product.stock; // el dato más reciente de la página
-        if (!cabeEnStock(item, item.quantity + 1)) {
+        if (!cabeEnStock(item, item.quantity + cantidad)) {
             avisarStock(item);
             return false;
         }
-        item.quantity += 1;
+        item.quantity += cantidad;
         if (!existingItem) cart.push(item);
         promoAplicado = null;
         saveCart();
         updateCartUI();
-        if (window.gmgEvento) window.gmgEvento('add_to_cart', { currency: 'CLP', value: Number(item.precio) || 0, items: [window.gmgItemAnalitica(item, 1)] }); // F4-3
+        if (window.gmgEvento) window.gmgEvento('add_to_cart', { currency: 'CLP', value: (Number(item.precio) || 0) * cantidad, items: [window.gmgItemAnalitica(item, cantidad)], ...extraAnalitica }); // F4-3
         return true;
     }
 
@@ -238,19 +240,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Exponer función para que el bot la pueda llamar desde chat.js
     window.addToCartFromChat = function(product, quantity) {
-        const existingItem = cart.find(item => String(item.id) === String(product.id));
-        const item = existingItem || { ...product, quantity: 0, selected: true };
-        if (Number.isFinite(product.stock)) item.stock = product.stock;
-        if (!cabeEnStock(item, item.quantity + quantity)) {
-            avisarStock(item);
-            return;
-        }
-        item.quantity += quantity;
-        if (!existingItem) cart.push(item);
-        promoAplicado = null;
-        saveCart();
-        updateCartUI();
-        if (window.gmgEvento) window.gmgEvento('add_to_cart', { currency: 'CLP', value: (Number(item.precio) || 0) * quantity, items: [window.gmgItemAnalitica(item, quantity)], origen: 'chat' }); // F4-3
+        if (!addToCart(product, quantity, { origen: 'chat' })) return;
         abrirCarrito();
         mostrarToast('Agregaste "' + product.nombre + '" al carrito.', 'exito');
     };
@@ -289,20 +279,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 itemDiv.className = 'cart-item';
                 itemDiv.innerHTML = `
                     <label class="cart-item-check">
-                        <input type="checkbox" class="cart-item-checkbox" data-id="${item.id}" ${item.selected ? 'checked' : ''}>
+                        <input type="checkbox" class="cart-item-checkbox" data-id="${escapeHTML(item.id)}" ${item.selected ? 'checked' : ''}>
                     </label>
-                    <img src="${item.imagen}" alt="${item.nombre}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
+                    <img src="${escapeHTML(item.imagen)}" alt="${escapeHTML(item.nombre)}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
                     <div class="cart-item-details">
-                        <div class="cart-item-title">${item.nombre}</div>
+                        <div class="cart-item-title">${escapeHTML(item.nombre)}</div>
                         <div class="cart-item-price">$${item.precio.toLocaleString('es-CL')} CLP</div>
                         <div class="cart-item-cantidad">
-                            <button type="button" class="cart-cantidad-btn" data-id="${item.id}" data-paso="-1" aria-label="Quitar una unidad" ${item.quantity <= 1 ? 'disabled' : ''}>−</button>
-                            <input type="number" class="cart-cantidad-input" data-id="${item.id}" value="${item.quantity}" min="1" ${Number.isFinite(item.stock) ? `max="${item.stock}"` : ''} inputmode="numeric" aria-label="Cantidad">
-                            <button type="button" class="cart-cantidad-btn" data-id="${item.id}" data-paso="1" aria-label="Agregar una unidad" ${Number.isFinite(item.stock) && item.quantity >= item.stock ? 'disabled' : ''}>+</button>
+                            <button type="button" class="cart-cantidad-btn" data-id="${escapeHTML(item.id)}" data-paso="-1" aria-label="Quitar una unidad" ${item.quantity <= 1 ? 'disabled' : ''}>−</button>
+                            <input type="number" class="cart-cantidad-input" data-id="${escapeHTML(item.id)}" value="${item.quantity}" min="1" ${Number.isFinite(item.stock) ? `max="${item.stock}"` : ''} inputmode="numeric" aria-label="Cantidad">
+                            <button type="button" class="cart-cantidad-btn" data-id="${escapeHTML(item.id)}" data-paso="1" aria-label="Agregar una unidad" ${Number.isFinite(item.stock) && item.quantity >= item.stock ? 'disabled' : ''}>+</button>
                         </div>
                         <div class="cart-item-links">
-                            <button class="cart-item-remove" data-id="${item.id}">Eliminar</button>
-                            <button class="cart-item-guardar" data-id="${item.id}">Guardar para después</button>
+                            <button class="cart-item-remove" data-id="${escapeHTML(item.id)}">Eliminar</button>
+                            <button class="cart-item-guardar" data-id="${escapeHTML(item.id)}">Guardar para después</button>
                         </div>
                     </div>
                 `;
@@ -344,13 +334,13 @@ document.addEventListener('DOMContentLoaded', () => {
         guardados.forEach(item => {
             html += `
                 <div class="cart-item cart-item-guardado">
-                    <img src="${item.imagen}" alt="${item.nombre}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
+                    <img src="${escapeHTML(item.imagen)}" alt="${escapeHTML(item.nombre)}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
                     <div class="cart-item-details">
-                        <div class="cart-item-title">${item.nombre}</div>
+                        <div class="cart-item-title">${escapeHTML(item.nombre)}</div>
                         <div class="cart-item-price">$${item.precio.toLocaleString('es-CL')} CLP</div>
                         <div class="cart-item-links">
-                            <button class="cart-item-mover" data-id="${item.id}">Mover al carrito</button>
-                            <button class="cart-item-remove" data-id="${item.id}">Quitar</button>
+                            <button class="cart-item-mover" data-id="${escapeHTML(item.id)}">Mover al carrito</button>
+                            <button class="cart-item-remove" data-id="${escapeHTML(item.id)}">Quitar</button>
                         </div>
                     </div>
                 </div>
@@ -485,10 +475,10 @@ document.addEventListener('DOMContentLoaded', () => {
             data.productos.forEach(p => {
                 html += `
                     <div class="cart-relacionado-card">
-                        <img src="${p.imagen}" alt="${p.nombre}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
-                        <div class="cart-relacionado-nombre">${p.nombre}</div>
+                        <img src="${escapeHTML(p.imagen)}" alt="${escapeHTML(p.nombre)}" onerror="this.onerror=null;this.src='img/placeholder-repuesto.svg';">
+                        <div class="cart-relacionado-nombre">${escapeHTML(p.nombre)}</div>
                         <div class="cart-relacionado-precio">$${p.precio.toLocaleString('es-CL')}</div>
-                        <button type="button" class="cart-relacionado-add" data-id="${p.id}" data-nombre="${p.nombre}" data-precio="${p.precio}" data-imagen="${p.imagen}">+ Agregar</button>
+                        <button type="button" class="cart-relacionado-add" data-id="${escapeHTML(p.id)}" data-nombre="${escapeHTML(p.nombre)}" data-precio="${escapeHTML(p.precio)}" data-imagen="${escapeHTML(p.imagen)}">+ Agregar</button>
                     </div>
                 `;
             });

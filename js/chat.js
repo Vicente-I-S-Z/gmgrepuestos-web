@@ -367,7 +367,7 @@ document.addEventListener('DOMContentLoaded', () => {
         filesToSend.forEach(item => formData.append('images[]', item.file));
         formData.append('sesion_id', sesionId);
         if (atajo) formData.append('atajo', atajo);
-        // El historial ya no se envía: el servidor lo lee de la base (F1-4, INC-05).
+        // El historial no se envía: el servidor lo lee de la base (F1-4, INC-05).
 
         // Si el servidor no responde en 30 s se corta la espera (el servidor ya se limita a 25 s).
         const controlador = new AbortController();

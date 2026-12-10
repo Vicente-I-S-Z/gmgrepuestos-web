@@ -17,11 +17,8 @@ if (!chatVerificarLimite() || gmgLimiteSuperado($conexion, 'chat', CHAT_RATE_LIM
     exit;
 }
 
-// 1. Ya no se carga el catálogo completo en cada mensaje (F1-5): la IA consulta
-//    solo lo que necesita con la herramienta buscar_productos.
-
-// 2. Extraer mensaje, imágenes adjuntas y sesión. El historial NO se recibe del
-//    navegador (se podía inventar un turno falso del bot): se lee de la base (paso 3).
+// 1. Extraer mensaje, imágenes adjuntas y sesión. El historial NO se recibe del
+//    navegador (se podía inventar un turno falso del bot): se lee de la base (paso 2).
 $mensaje = '';
 $imagenes = []; // cada una: ['base64' => ..., 'mime' => ...]
 $sesionId = '';
@@ -39,8 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $atajo = trim($_POST['atajo']);
     }
 
-    // Fotos: solo el campo images[] y con sus validaciones (los campos antiguos
-    // "image" e "image_base64" ya no se aceptan: no pasaban ningún control).
+    // Fotos: solo el campo images[], con sus validaciones.
     $avisoFotos = null;
     if (isset($_FILES['images'])) {
         [$imagenes, $avisoFotos] = chatLeerImagenes($_FILES['images']);
@@ -81,7 +77,7 @@ if (empty($mensaje) && empty($imagenes)) {
     exit;
 }
 
-// 3. Conversación (para el panel de analítica en Admin)
+// 2. Conversación (para el panel de analítica en Admin)
 $conversacionId = (isset($conexion) && !$conexion->connect_error && !empty($sesionId))
     ? chatObtenerOCrearConversacion($conexion, $sesionId)
     : null;
@@ -94,7 +90,7 @@ if ($conversacionId) {
     chatGuardarMensaje($conexion, $conversacionId, 'user', $mensaje !== '' ? $mensaje : '(foto adjunta)');
 }
 
-// 3.1 Botones rápidos del chat (E5-H1): se responden de inmediato con la
+// 2.1 Botones rápidos del chat (E5-H1): se responden de inmediato con la
 //     información configurada, sin pasar por la IA.
 if ($atajo !== '' && empty($imagenes)) {
     $respuestaAtajo = gmgRespuestaAtajo($conexion, $atajo);
@@ -114,7 +110,7 @@ if ($atajo !== '' && empty($imagenes)) {
     }
 }
 
-// 4. Procesamiento con la IA
+// 3. Procesamiento con la IA
 $respuestaTexto = '';
 $repuestosSugeridos = [];
 $autoAddCart = [];
@@ -181,7 +177,7 @@ if (!empty(AI_API_KEY)) {
     $respuestaTexto = 'Por ahora no puedo responder por aquí. Escríbenos por WhatsApp y te ayudamos enseguida: ' . gmgEnlaceWhatsApp('Hola, necesito ayuda con un repuesto');
 }
 
-// 5. Si el producto sugerido con stock 0 no trajo la etiqueta de aviso pero
+// 4. Si el producto sugerido con stock 0 no trajo la etiqueta de aviso pero
 //    el cliente aceptó implícitamente, no forzamos nada: solo se activa si
 //    la IA agregó [NOTIFICAR_STOCK:ID] explícitamente (ver bot_config.php).
 
@@ -192,7 +188,7 @@ if ($conversacionId && !$errorIA && !empty(AI_API_KEY)) {
     $mensajeId = chatGuardarMensaje($conexion, $conversacionId, 'bot', $respuestaTexto, $repuestosSugeridos);
 }
 
-// 6. Retornar respuesta estructurada
+// 5. Retornar respuesta estructurada
 echo json_encode([
     'status' => $errorIA ? 'error' : 'success',
     'reply' => $respuestaTexto . $sufijoDebugIA,

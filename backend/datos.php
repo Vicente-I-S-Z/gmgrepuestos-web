@@ -2,7 +2,7 @@
 /**
  * Capa de acceso a datos - GMG Repuestos (base de datos v2)
  *
- * La base v2 está normalizada: un repuesto ya no guarda "modelo", "año" ni
+ * La base v2 está normalizada: un repuesto no guarda "modelo", "año" ni
  * "motor" como texto (eso vive en compatibilidades -> vehiculos -> modelos /
  * motores), las fotos están en repuesto_imagenes y los datos del cliente en
  * la tabla clientes.

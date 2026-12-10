@@ -2,7 +2,6 @@
 require_once 'backend/auth.php';
 require_once 'backend/config.php';
 
-// Si ya hay sesión iniciada, ir directo al panel
 if (adminLogueado()) {
     header('Location: admin/index.php');
     exit;

@@ -9,9 +9,8 @@ require_once '../backend/auditoria.php';
 require_once '../backend/fotos.php';
 require_once '../backend/email_helpers.php';
 
-// Base de datos v2:
-// - El modelo, año y motor ya no se escriben a mano: se marcan los
-//   vehículos compatibles (tabla compatibilidades).
+// Datos de un producto:
+// - El modelo, año y motor se marcan como vehículos compatibles (tabla compatibilidades).
 // - La categoría se elige de la tabla categorias.
 // - Las fotos (hasta 3) se suben como archivo (F2-8) y se guardan en repuesto_imagenes.
 

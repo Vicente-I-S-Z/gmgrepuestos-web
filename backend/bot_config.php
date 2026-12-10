@@ -2,7 +2,7 @@
 /**
  * Configuración del Asistente Virtual IA - GMG Repuestos
  *
- * La clave de la API de IA ya no se escribe aquí: se lee del archivo .env
+ * La clave de la API de IA no se escribe aquí: se lee del archivo .env
  * (historia E10-H4). Ver backend/entorno.php.
  */
 require_once __DIR__ . '/entorno.php';

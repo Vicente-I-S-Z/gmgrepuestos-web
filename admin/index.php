@@ -35,9 +35,7 @@ if ($r) { $totalPedidos = (int)$r->fetch_assoc()['c']; }
 $r = $conexion->query("SELECT COUNT(*) AS c FROM pedidos WHERE estado = 'pendiente'");
 if ($r) { $pedidosPendientes = (int)$r->fetch_assoc()['c']; }
 
-// Pedidos que YA tienen el pago confirmado por Mercado Pago pero siguen
-// esperando que el administrador los apruebe manualmente — la cola más
-// urgente, porque el cliente ya pagó.
+// Pedidos ya pagados en Mercado Pago que esperan la aprobación manual: la cola más urgente.
 $r = $conexion->query("SELECT COUNT(*) AS c FROM pedidos WHERE estado = 'pendiente' AND pago_estado = 'recibido'");
 if ($r) { $pagosPorConfirmar = (int)$r->fetch_assoc()['c']; }
 
@@ -98,36 +96,6 @@ if (count($ultimosPedidos) > 0) {
             $resumenItemsPorPedido[$fila['pedido_id']] = $fila;
         }
     }
-}
-
-function badgeEstado($estado) {
-    $clases = [
-        'aprobado' => 'badge-aprobado',
-        'pendiente' => 'badge-pendiente',
-        'rechazado' => 'badge-rechazado',
-        'error' => 'badge-error',
-    ];
-    $clase = $clases[$estado] ?? 'badge-pendiente';
-    return '<span class="badge ' . $clase . '">' . htmlspecialchars($estado) . '</span>';
-}
-
-// Resultado del pago informado por Mercado Pago (independiente del Estado,
-// que es la aprobación manual del administrador — ver mercadopago_return.php).
-function badgePago($pagoEstado) {
-    $clases = [
-        'recibido' => 'badge-aprobado',
-        'pendiente' => 'badge-pendiente',
-        'rechazado' => 'badge-rechazado',
-    ];
-    $etiquetas = [
-        'recibido' => 'Pago recibido',
-        'pendiente' => 'Sin pago',
-        'rechazado' => 'Pago rechazado',
-    ];
-    $pagoEstado = $pagoEstado ?: 'pendiente';
-    $clase = $clases[$pagoEstado] ?? 'badge-pendiente';
-    $etiqueta = $etiquetas[$pagoEstado] ?? ucfirst($pagoEstado);
-    return '<span class="badge ' . $clase . '">' . htmlspecialchars($etiqueta) . '</span>';
 }
 
 /**
